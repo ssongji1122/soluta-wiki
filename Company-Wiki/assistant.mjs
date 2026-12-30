@@ -1,0 +1,154 @@
+import {current} from './drive.mjs'
+import { readFile, lstat } from 'node:fs/promises';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { join, resolve } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+
+const root = fileURLToPath(new URL('.',import.meta.url));
+const namePattern = /^[a-z][a-z0-9_-]{0,39}$/;
+const memberId = /^[UW][A-Z0-9]{8,}$/;
+const denied = '이 질문에 제공할 수 있는 자료가 없습니다. 회사 위키 관리자에게 확인해 주세요.';
+
+async function jsonFile(path) {
+  const stat = await lstat(path);
+  if (!stat.isFile() || stat.size > 1048576) throw Error('파일 크기 또는 위치를 확인하세요.');
+  return JSON.parse(await readFile(path,'utf8'));
+}
+
+export async function policy(base=root) {
+  const config=await jsonFile(join(base,'access.json'));
+  if(!/^T[A-Z0-9]{8,}$/.test(config.team) || !/^A[A-Z0-9]{8,}$/.test(config.app)) throw Error('워크스페이스 ID와 앱 ID를 확인하세요.');
+  if(!Array.isArray(config.members)) throw Error('직원 목록을 확인하세요.');
+  const ids=new Set();
+  for(const member of config.members){
+    if(!memberId.test(member.id)||ids.has(member.id)||!Array.isArray(member.groups)||
+       member.groups.some(k=>!namePattern.test(k)))throw Error('직원 ID와 자료 그룹을 확인하세요. 중복 등록은 허용하지 않습니다.');
+    ids.add(member.id);
+  }
+  return config;
+}
+
+export function grants(config, user){
+  if(!user || user.team_id!==config.team || user.deleted!==false || user.is_bot!==false ||
+     user.is_restricted!==false || user.is_ultra_restricted!==false || user.is_stranger ||
+     user.is_app_user || user.enterprise_user?.enterprise_is_restricted)return [];
+  return config.members.find(m=>m.id===user.id)?.groups??[];
+}
+
+function terms(text){
+  return [...new Set(text.normalize('NFKC').toLowerCase().replace(/카드뉴스/g,'캐러셀')
+    .replace(/스마트폰|모바일/g,'휴대폰').replace(/한 줄/g,'한줄').replace(/하단/g,'끝').replace(/카피/g,'문구')
+    .match(/[a-z0-9가-힣]+/g)?.map(t=>t.replace(/(에서|에는|은|는|을|를|이|가|의|에|과|와|로|랑)$/,''))
+    .filter(t=>t.length>1&&!['우리','어떤','뭐야','했지','알려줘','알려','주세요'].includes(t))??[])];
+}
+async function loadGroup(base,team,group){
+  const parent=join(base,'approved');
+  if(!namePattern.test(group)||(await lstat(parent)).isSymbolicLink())throw Error('그룹 경로를 확인하세요.');
+  const data=await jsonFile(join(parent,group+'.json'));
+  if(data.team!==team||data.group!==group||!Array.isArray(data.records))throw Error('다른 회사 또는 다른 그룹 자료입니다.');
+  for(const doc of data.records){
+    if(![doc.question,doc.answer,doc.source].every(v=>typeof v==='string'&&v.trim()&&v.length<1800))throw Error('질문, 답변, 출처를 확인하세요.');
+  }
+  return (await Promise.all(data.records.filter(d=>d.approved===true&&d.status==='active').map(current))).filter(Boolean);
+}
+
+export async function lookup(base,config,user,query){
+  const groups=grants(config,user);
+  const keys=terms(query.replace(/\s+\*다음을 사용하여 보냄\*\s+<@[A-Z0-9]+(?:\|ChatGPT)?>\s*$/u,''));
+  if(!groups.length||!keys.length)return denied;
+  const candidates=[];
+  for(const group of new Set(groups)){
+    for(const doc of await loadGroup(base,config.team,group)){
+      const words=terms(doc.question+' '+doc.answer);
+      const score=keys.filter(k=>words.some(w=>w===k||w.startsWith(k))).length;
+      if(score>=Math.max(1,Math.ceil(keys.length/2))){
+        const pairs=keys.slice(1).filter((k,i)=>words.some((w,j)=>w===k&&words[j-1]===keys[i])).length;
+        candidates.push({doc,score:score+pairs/(keys.length+1),group});
+      }
+    }
+  }
+  candidates.sort((a,b)=>b.score-a.score);
+  if(!candidates.length)return denied;
+  if(candidates[0].score===candidates[1]?.score)return '자료가 여러 개입니다. 업무 이름이나 제품명을 추가해 주세요.';
+  const {doc,group}=candidates[0];
+  const fresh=await policy(base);
+  if(fresh.team!==config.team||fresh.app!==config.app||!grants(fresh,user).includes(group))return denied;
+  const latest=await loadGroup(base,fresh.team,group);
+  if(!latest.some(v=>v.source===doc.source&&v.question===doc.question&&v.answer===doc.answer))return denied;
+  return doc.answer+'\n\n출처 · '+doc.source;
+}
+
+async function slack(method,token,params={}){
+  const result=await fetch('https://slack.com/api/'+method,{
+    method:'POST',headers:{Authorization:'Bearer '+token},body:new URLSearchParams(params),
+    signal:AbortSignal.timeout(12000),redirect:'error'
+  });
+  const reply=await result.json();
+  if(!reply.ok)throw Error('Slack 요청을 확인하세요. '+String(reply.error).replace(/[^a-z_]/g,''));
+  return reply;
+}
+export function accepts(config,payload,botId){
+  const event=payload?.event;
+  return payload?.team_id===config.team && payload.api_app_id===config.app &&
+    payload.type==='event_callback' && event?.type==='message' && event.channel_type==='im' &&
+    /^D[A-Z0-9]{8,}$/.test(event.channel) && memberId.test(event.user) && event.user!==botId &&
+    (!event.team||event.team===config.team) && !payload.is_ext_shared_channel &&
+    !event.bot_id && !event.subtype && typeof event.text==='string' && event.text.length<=1000;
+}
+const received=new Set();
+async function handle(payload,bot,team){
+  const config=await policy();
+  if(config.team!==team.team_id||!accepts(config,payload,team.user_id)||!payload.event_id||received.has(payload.event_id))return;
+  received.add(payload.event_id);
+  if(received.size>1000)received.delete(received.values().next().value);
+  const e=payload.event;
+  if(!config.members.some(m=>m.id===e.user))return;
+  const profile=await slack('users.info',bot,{user:e.user});
+  if(profile.user?.id!==e.user)return;
+  const answer=await lookup(root,config,profile.user,e.text);
+  await slack('chat.postMessage',bot,{channel:e.channel,text:answer,mrkdwn:'false',
+    unfurl_links:'false',unfurl_media:'false'});
+}
+
+export async function listen(){
+  const config=await policy();
+  const bot=process.env.SLACK_BOT_TOKEN,app=process.env.SLACK_APP_TOKEN;
+  if(!bot?.startsWith('xoxb-')||!app?.startsWith('xapp-'))throw Error('토큰은 실행 환경에 설정하세요.');
+  const team=await slack('auth.test',bot);
+  if(team.team_id!==config.team)throw Error('워크스페이스가 다릅니다.');
+  while(true){
+    const connection=await slack('apps.connections.open',app);
+    const url=new URL(connection.url);
+    if(url.protocol!=='wss:'||!url.hostname.endsWith('.slack.com'))throw Error('연결 주소를 확인하세요.');
+    await new Promise(resolve=>{
+      const socket=new WebSocket(url);
+      socket.onclose=resolve;
+      socket.onerror=()=>socket.close();
+      socket.onmessage=({data})=>{
+        try{
+          const packet=JSON.parse(data); if(packet.type==='hello'&&packet.connection_info.app_id===config.app)console.log('ready');
+          if(packet.type==='disconnect'){socket.close();return}
+          if(packet.envelope_id)socket.send(JSON.stringify({envelope_id:packet.envelope_id}));
+          if(packet.type==='events_api')handle(packet.payload,bot,team).catch(()=>console.error('응답 보류. 권한과 자료를 확인하세요.'));
+        }catch{console.error('이벤트 확인 필요');}
+      };
+    });
+    await delay(4000);
+  }
+}
+
+if(process.argv[1]&&pathToFileURL(resolve(process.argv[1])).href===import.meta.url){
+  try{
+    const config=await policy();
+    if(process.argv[2]==='start')await listen();
+    else{
+      const groups=new Set(config.members.flatMap(m=>m.groups));
+      if(!groups.size)throw Error('직원과 자료를 먼저 지정하세요.');
+      for(const group of groups){
+        const rows=await loadGroup(root,config.team,group);
+        if(!rows.length)throw Error('승인된 답변이 없는 그룹입니다.');
+      }
+      console.log('로컬 설정 확인 완료. 직원 '+config.members.length+'명, 그룹 '+groups.size+'개. Slack 실계정 시험은 별도입니다.');
+    }
+  }catch(error){console.error(error.message);process.exitCode=1}
+}
