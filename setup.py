@@ -184,6 +184,8 @@ def interview():
         print(key, items[key])
         if key in state:
             print("이전 상태",state[key]["status"],"· 엔터를 누르면 이전 기록을 그대로 둡니다.")
+        if key=="map":
+            print("memory-approved에 승인한 사본만 있다면 ‘연결’을 입력하세요. 관리자용 자료 지도에 이 컴퓨터의 파일 경로를 기록합니다.")
         if key in INSTALLS:
             print("승인하면 설치합니다. 이 회사 폴더만 사용합니다. 기본 노트 외에는 외부 다운로드가 필요합니다.")
             print("대표 전용 도구는 ‘대표 승인’, 그 외는 ‘설치’라고 입력하세요.")
@@ -222,6 +224,14 @@ def interview():
                 except (OSError,ValueError,subprocess.SubprocessError,SystemExit) as exc:
                     print(str(exc)[:180])
                     note="설치 환경과 실행 결과 재확인"
+        elif key=="map" and answer=="연결":
+            try:
+                count=link_sources()
+                note=f"관리자용 자료 지도에 사본 {count}개 연결"
+                status="확인" if count else "대기"
+            except (OSError,ValueError,SystemExit) as exc:
+                print(str(exc)[:180])
+                note="자료 지도와 승인한 사본 재확인"
         elif answer and not answer.startswith("보류"):
             if key in QUESTIONS:
                 status="확인"
@@ -231,6 +241,79 @@ def interview():
                 status="대기"
         record(key,status,"담당자",note,False)
         print(key,status)
+
+def link_sources():
+    """관리자가 허용한 사본만 연결하고 본문과 기존 기록은 보존합니다."""
+    import engines
+    import hashlib
+    import html
+
+    directory=engines.local(ROOT/"memory-approved")
+    if not directory.is_dir():
+        sys.exit("먼저 회사 기본 위키를 준비하세요.")
+    listing=engines.local(ROOT/"wiki/자료 지도.md")
+    if not listing.is_file():
+        sys.exit("자료 지도 노트를 확인하세요.")
+    if any(directory.iterdir()):
+        directory,stamp=engines.approved_source()
+    else:
+        stamp="empty"
+    begin="<!-- soluta-sources:"
+    end="<!-- /soluta-sources -->"
+    original=listing.read_text(encoding="utf8")
+    prefix=original
+    suffix=""
+    if begin in original or end in original:
+        if original.count(begin)!=1 or original.count(end)!=1:
+            sys.exit("자료 지도의 중복 표시를 확인하세요. 원본을 유지했습니다.")
+        prefix,block=original.split(begin)
+        checksum,_,rest=block.partition(" -->")
+        old,_,suffix=rest.partition(end)
+        if hashlib.sha256(old.encode()).hexdigest()!=checksum:
+            sys.exit("직접 수정한 자료 목록을 보존했습니다. 편집한 내용을 목록 밖에 옮긴 뒤 다시 연결하세요.")
+    else:
+        prefix=original.rstrip()+"\n\n"
+    files=sorted(directory.glob("*.md"))
+    rows=["","## 승인한 원문 사본","", "이 컴퓨터의 관리자 전용 링크입니다. 외부에 공유하지 마세요.",""]
+    for number,path in enumerate(files,1):
+        label=html.escape(path.name).replace("[","&#91;").replace("]","&#93;").replace("\n"," ")
+        rows.append(f"- [{number:02} · {label}]({path.as_uri()})")
+    if not files:
+        rows.append("현재 승인한 사본이 없습니다.")
+    body="\n".join(rows)+"\n"
+    checksum=hashlib.sha256(body.encode()).hexdigest()
+    updated=prefix+begin+checksum+" -->"+body+end+(suffix or "\n")
+    if updated!=original:
+        with listing.with_suffix(".new").open("x",encoding="utf8") as out:
+            out.write(updated)
+        listing.with_suffix(".new").replace(listing)
+    marker=engines.local(ROOT/".sources-index")
+    marker.write_text(stamp,encoding="utf8")
+    print("자료 지도에 연결한 사본",len(files))
+    return len(files)
+
+def find(query):
+    import engines
+    wiki=engines.local(ROOT/"wiki")
+    paths=sorted(wiki.glob("*.md"))
+    marker=engines.local(ROOT/".sources-index")
+    previous=marker.read_text(encoding="utf8") if marker.is_file() else "empty"
+    if previous!="empty":
+        directory,stamp=engines.approved_source()
+        if stamp!=previous:
+            sys.exit("승인 사본이 바뀌었습니다. 범위를 재확인하고 자료 지도를 다시 연결하세요.")
+        paths+=sorted(directory.glob("*.md"))
+    matches=[]
+    for path in paths:
+        if path.is_symlink() or not path.is_file():
+            continue
+        for i,line in enumerate(path.read_text(encoding="utf8").splitlines(),1):
+            if query.casefold() in line.casefold() and "](file://" not in line:
+                matches.append((path.relative_to(ROOT),i,line[:200]))
+    if previous!="empty" and (marker.read_text(encoding="utf8")!=previous or engines.approved_source()[1]!=previous):
+        sys.exit("검색 중 승인 사본이 바뀌었습니다. 결과를 보류합니다.")
+    for row in matches:
+        print(*row)
 
 if __name__=="__main__":
     args=sys.argv[1:] or ["next"]
@@ -256,7 +339,7 @@ if __name__=="__main__":
         (target/"SCOPE.md").write_text("# 자료 사용 범위\n\n별도 승인 전에는 자료를 읽거나 공유하지 않습니다.\n",encoding="utf8")
         (target/".gitignore").write_text("*\n",encoding="utf8")
         print("회사 전용 폴더를 준비했습니다. 그 폴더에서 이어가세요.")
-    elif (ROOT/".git").exists() and cmd in ("install","record","interview"):
+    elif (ROOT/".git").exists() and cmd in ("install","record","interview","sources"):
         sys.exit("init으로 준비한 회사 전용 폴더에서 진행하세요.")
     elif cmd=="interview":
         interview()
@@ -274,14 +357,9 @@ if __name__=="__main__":
         record(*args[1:])
     elif cmd in ("next","list"):
         show(cmd=="list")
+    elif cmd=="sources" and args[1:]==["--approved"]:
+        link_sources()
     elif cmd=="find" and len(args)==2 and args[1].strip():
-        if Path("wiki").is_symlink():
-            sys.exit("외부 폴더는 검색하지 않습니다.")
-        for path in sorted(Path("wiki").glob("*.md")):
-            if path.is_symlink() or not path.is_file():
-                continue
-            for i,line in enumerate(path.read_text(encoding="utf8").splitlines(),1):
-                if args[1].casefold() in line.casefold():
-                    print(path.name,i,line[:200])
+        find(args[1])
     else:
-        sys.exit("next, list, record, interview, install, doctor, find 중 하나를 사용하세요.")
+        sys.exit("next, list, record, interview, install, doctor, sources --approved, find 중 하나를 사용하세요.")

@@ -43,6 +43,17 @@ def verify():
         notes[0].write_bytes(original)
         invoke(a,"install")
         assert notes[0].read_bytes()==original
+        approved=a/"memory-approved"/"START.md"
+        approved.write_bytes(original)
+        invoke(a,"sources",success=False)
+        invoke(a,"sources","--approved")
+        assert approved.resolve().as_uri() in (a/"wiki/자료 지도.md").read_text()
+        assert "memory-approved/START.md" in invoke(a,"find","회사 위키 이어가기")
+        approved.write_bytes((a/"GUIDE.txt").read_bytes())
+        invoke(a,"find","회사 위키 이어가기",success=False)
+        approved.rename(a/"raw"/"START.md")
+        invoke(a,"sources","--approved")
+        assert approved.resolve().as_uri() not in (a/"wiki/자료 지도.md").read_text()
         assert not (a/".tools").exists()
         invoke(b,"interview",text="\n"*60)
         assert "첫 점검을 마쳤습니다" in invoke(b,"next")

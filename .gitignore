@@ -7,3 +7,5 @@ SCOPE.md
 .tools/
 memory-approved/
 __pycache__/
+
+.sources-index
