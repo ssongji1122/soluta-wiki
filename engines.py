@@ -131,6 +131,16 @@ def link_skills(name, create=False):
                 target.symlink_to(os.path.relpath(source,folder),target_is_directory=True)
             if target.resolve()!=source.resolve() or not (target/"SKILL.md").is_file():
                 raise ValueError("기존 스킬을 보존합니다. 연결 상태를 확인하세요.")
+        if name=="gstack" and host==".claude":
+            # 검토 지침에서 참조하는 짧은 경로와 접두사가 붙은 경로를 함께 지원합니다.
+            qa=sources["gstack-qa"]/"sections"
+            for base in (folder,HOME/".claude/skills"):
+                alias=local(base/"qa")/"sections"
+                if create and not alias.exists() and not alias.is_symlink():
+                    alias.parent.mkdir(exist_ok=True)
+                    alias.symlink_to(os.path.relpath(qa,alias.parent),target_is_directory=True)
+                if alias.resolve()!=qa.resolve() or not (alias/"exploratory.md").is_file():
+                    raise ValueError("검토 지침의 검사 절차를 연결할 수 없습니다.")
         counts.append(str(len(sources)))
     return "Codex / Claude Code "+" / ".join(counts)
 
@@ -165,7 +175,10 @@ def verify(name):
         if got!=PINS[name][1]:
             raise ValueError("설치 버전을 확인하세요.")
     if name in ("superpowers","gstack"):
-        return link_skills(name)
+        proof=link_skills(name)
+        if name=="gstack":
+            run(TOOLS/name,"bash","setup","--status",capture=True)
+        return proof
     if name=="gbrain":
         engine(name,"stats",capture=True)
         return "회사 전용 PGlite · 외부 임베딩 꺼짐"
@@ -182,7 +195,14 @@ def install_tools(names):
                 proof=verify(name)
                 result="기존 설치 확인"
             except (OSError,ValueError,subprocess.SubprocessError):
-                provision(name)
+                if name in ("superpowers","gstack") and (TOOLS/name/".git").is_dir():
+                    try:
+                        checkout(name)
+                        link_skills(name,create=True)
+                    except (OSError,ValueError):
+                        provision(name)
+                else:
+                    provision(name)
                 if name in ("superpowers","gstack"):
                     link_skills(name,create=True)
                 proof=verify(name)
