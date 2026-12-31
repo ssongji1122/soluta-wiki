@@ -23,10 +23,9 @@ def update():
     if not (TARGET/"SCOPE.md").is_file() or (TARGET/"SCOPE.md").is_symlink():
         sys.exit("기존 회사 폴더를 확인하세요.")
     files={key:SOURCE/key for key in [*previous,"guided.py","drive.py","distill.py"]}
-    for skill in (SOURCE/"skills").glob("soluta-*/SKILL.md"):
-        if skill.parent.name!="soluta-wiki":
-            for host in ("",".agents",".claude"):
-                files[str(Path(host)/"skills"/skill.parent.name/"SKILL.md")]=skill
+    for name in ("soluta-llm-wiki","soluta-crow","soluta-graphify","work-footer"):
+        for host in ("",".agents",".claude"):
+            files[str(Path(host)/"skills"/name/"SKILL.md")]=SOURCE/"skills"/name/"SKILL.md"
     changes={}
     for key,source in files.items():
         dest=TARGET/key

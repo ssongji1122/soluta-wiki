@@ -183,6 +183,17 @@ def verify():
         assert "work " in start("\n시작\n/끝\n")
         assert "work " in start("/끝\n")
         assert not (empty/".tools").exists()
+        # 새 설치와 이전 설치의 갱신 경로에서 같은 스킬을 제공해야 합니다.
+        preserved=(empty/"progress.json").read_bytes()
+        footer=empty/".agents/skills/work-footer/SKILL.md"
+        footer.rename(Path(tmp)/"footer-before")
+        subprocess.run([sys.executable,str(BASE/"start.py"),"--update"],cwd=empty,check=True)
+        assert footer.read_bytes()==(BASE/"skills/work-footer/SKILL.md").read_bytes()
+        assert preserved==(empty/"progress.json").read_bytes()
+        previous=footer.read_bytes()
+        footer.write_bytes(previous+b"\n")
+        result=subprocess.run([sys.executable,str(BASE/"start.py"),"--update"],cwd=empty,capture_output=True)
+        assert result.returncode!=0 and footer.read_bytes()==previous+b"\n"
     print("설치, 회사 분리, 보류, 재개, 도구 변경, 재설치 보존을 확인했습니다.")
 
 if __name__=="__main__":
