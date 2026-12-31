@@ -93,7 +93,7 @@ HOSTS = {".agents":".codex", ".claude":".claude"}
 DEFAULTS = ["superpowers","gstack","gbrain"]
 EXTRAS = ["crow","graphify"]
 
-def skills(name, host):
+def skills(name, host, create=False):
     base = TOOLS/"superpowers/skills" if name=="superpowers" else HOME/HOSTS[host]/"skills"
     pattern = "*/SKILL.md" if name=="superpowers" else "gstack*/SKILL.md"
     files = {p.parent.name:p.parent for p in base.glob(pattern) if p.is_file()}
@@ -101,13 +101,28 @@ def skills(name, host):
         "gstack","gstack-office-hours","gstack-plan-ceo-review","gstack-review","gstack-qa","gstack-retro"}
     if len(files)<(15 if name=="superpowers" else 64) or not required.issubset(files):
         raise ValueError("스킬 설치가 끝나지 않았습니다.")
+    if name=="gstack":
+        # 최상위 스킬 아래에 중복된 세부 스킬이 있어 시작 지침만 별도 경로로 연결합니다.
+        entry=local(TOOLS/"entry"/host/"gstack")
+        if create:
+            entry.mkdir(parents=True,exist_ok=True)
+        original=(files["gstack"]/"SKILL.md").resolve()
+        if not original.is_relative_to(TOOLS):
+            raise ValueError("gstack 경로를 확인하세요.")
+        pointer=entry/"SKILL.md"
+        if create and not pointer.is_symlink() and not pointer.exists():
+            with pointer.open("xb") as target:
+                target.write(original.read_bytes())
+        if pointer.is_symlink() or pointer.read_bytes()!=original.read_bytes():
+            raise ValueError("기존 지침을 보존합니다.")
+        files["gstack"]=entry
     return files
 
 def link_skills(name, create=False):
     counts=[]
     for host in HOSTS:
         folder=local(ROOT/host/"skills")
-        sources=skills(name,host)
+        sources=skills(name,host,create)
         for label,source in sources.items():
             if not source.resolve().is_relative_to(TOOLS):
                 raise ValueError("설치 경로를 확인하세요.")
