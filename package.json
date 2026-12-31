@@ -1,0 +1,14 @@
+{
+  "name": "soluta-wiki",
+  "version": "1.0.0",
+  "private": true,
+  "description": "회사별 업무 상담과 위키 설치를 진행합니다.",
+  "bin": { "soluta-wiki": "start.py" },
+  "files": [
+    "start.py", "setup.py", "engines.py", "relations.py", "START.txt", "GUIDE.txt",
+    "SKILL.md", "AGENTS.md", "CLAUDE.md",
+    ".agents/skills/soluta-wiki/SKILL.md", ".claude/skills/soluta-wiki/SKILL.md",
+    "Company-Wiki/START.md", "Company-Wiki/COURSE.md", "Company-Wiki/drive.mjs",
+    "Company-Wiki/assistant.mjs", "Company-Wiki/mac.mjs", "Company-Wiki/manifest.json"
+  ]
+}

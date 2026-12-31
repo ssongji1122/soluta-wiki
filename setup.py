@@ -169,14 +169,21 @@ def interview():
     print("이 회사 폴더의 진행 기록에 답을 저장합니다. 비밀과 실명은 입력하지 마세요.")
     print("건너뛰려면 엔터, 현재 기록으로 마치려면 /끝, 답을 바꾸려면 /수정 항목ID를 입력하세요.")
     override=None
+    revisit = all(key in state for key in steps())
+    seen = set()
     while True:
         items=steps()
         key=override or next((k for k in items if k not in state),None)
         override=None
+        if not key and revisit:
+            key=next((k for k in items if k not in seen and
+                      state[k]["status"] not in ("확인","해당없음")),None)
         if not key:
             show(True)
             return
         print(key, items[key])
+        if key in state:
+            print("이전 상태",state[key]["status"],"· 엔터를 누르면 이전 기록을 그대로 둡니다.")
         if key in INSTALLS:
             print("승인하면 설치합니다. 이 회사 폴더만 사용합니다. 기본 노트 외에는 외부 다운로드가 필요합니다.")
             print("대표 전용 도구는 ‘대표 승인’, 그 외는 ‘설치’라고 입력하세요.")
@@ -193,6 +200,9 @@ def interview():
                 override=requested
             else:
                 print("점검표에서 항목ID를 확인하세요.")
+            continue
+        seen.add(key)
+        if not answer and key in state:
             continue
         status="보류"
         note=answer or "나중에 확인"

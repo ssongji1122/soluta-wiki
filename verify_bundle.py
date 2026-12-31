@@ -46,7 +46,22 @@ def verify():
         assert not (a/".tools").exists()
         invoke(b,"interview",text="\n"*60)
         assert "첫 점검을 마쳤습니다" in invoke(b,"next")
+        saved = (b/"progress.json").read_bytes()
+        assert "goal 지금" in invoke(b,"interview",text="\n/끝\n")
+        assert (b/"progress.json").read_bytes()==saved
+        invoke(b,"interview",text="해당없음\n/끝\n")
+        assert json.loads((b/"progress.json").read_text())["goal"]["status"]=="해당없음"
         assert not (b/".tools").exists()
+        empty=Path(tmp,"start")
+        empty.mkdir()
+        def start(text):
+            return subprocess.run([sys.executable,str(BASE/"start.py")],cwd=empty,
+                                  input=text,capture_output=True,text=True,check=True).stdout
+        assert "지금 회사에서" in start("\n\n")
+        assert not list(empty.iterdir())
+        assert "work " in start("\n시작\n/끝\n")
+        assert "work " in start("/끝\n")
+        assert not (empty/".tools").exists()
     print("설치, 회사 분리, 보류, 재개, 도구 변경, 재설치 보존을 확인했습니다.")
 
 if __name__=="__main__":
