@@ -1,0 +1,284 @@
+"""회사 전용 설치 경로와 승인된 도구의 실행 범위를 관리합니다."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parent
+TOOLS = ROOT / ".tools"
+HOME = TOOLS / "home"
+PINS = {
+    "superpowers": ("obra/superpowers", "22f0b463e7a5e579904dd6211a520321035526f7"),
+    "gstack": ("garrytan/gstack", "b244e6d11a6466650c5147cd7dc023859968c4b5"),
+    "gbrain": ("garrytan/gbrain", "a6be012a3bcfac42e279630aedec5cda4a450e29"),
+    "crow": ("crow-hq/llm-wiki-v2", "6bd6a27cf05cf9abebdc9cfed311eb4b58b31fb5"),
+}
+
+def local(path):
+    if not path.is_relative_to(ROOT) or path.resolve() != path:
+        raise ValueError("회사 폴더 밖이나 연결된 경로는 사용할 수 없습니다.")
+    return path
+
+def store(name):
+    pointer=local(TOOLS/(name+".indexed"))
+    if not pointer.exists():
+        return None
+    key=pointer.read_text()
+    if len(key)!=64 or any(x not in "0123456789abcdef" for x in key):
+        raise ValueError("색인 식별자를 확인하세요.")
+    return local(TOOLS/"stores"/key)
+
+def env(brain_home=None):
+    return dict(PATH=os.environ["PATH"], HOME=str(HOME), LANG="en_US.UTF-8",
+                LC_ALL="en_US.UTF-8", GBRAIN_HOME=str(brain_home or HOME), GBRAIN_NO_BANNER="1",
+                GIT_TERMINAL_PROMPT="0", CI="1", GSTACK_SKIP_COREUTILS="1",
+                GSTACK_SETUP_SKIP_CSO_BUILD="1", GSTACK_SKIP_ASIDE="1",
+                GBRAIN_SELF_UPGRADE_MODE="off",
+                GSTACK_TELEMETRY="off", DO_NOT_TRACK="1", BUN_CONFIG_NO_INSTALL="1",
+                CODEX_HOME=str(HOME/".codex"), CLAUDE_CONFIG_DIR=str(HOME/".claude"),
+                UV_NO_PROGRESS="1", PYTHONUTF8="1", PYTHONNOUSERSITE="1")
+
+def run(folder, *args, data=None, capture=False, brain_home=None):
+    outcome = subprocess.run(args, cwd=folder, env=env(brain_home), check=True, timeout=720,
+                             stdin=subprocess.DEVNULL if data is None else None,
+                             input=data, text=True, encoding="utf8",
+                             stdout=subprocess.PIPE if capture else None)
+    return outcome.stdout
+
+def checkout(name):
+    repo, sha = PINS[name]
+    src = local(TOOLS/name)
+    if not (src/".git").exists():
+        run(TOOLS, "git","init","-q",str(src))
+    url = "https://github.com/"+repo+".git"
+    if not (src/".git/refs/heads").is_dir():
+        raise ValueError("도구 저장소를 확인하세요.")
+    if not (src/".git/index").exists():
+        run(src,"git","fetch","--no-tags","--depth=1",url,sha)
+        run(src,"git","checkout","--detach","-q","FETCH_HEAD")
+    if run(src,"git","rev-parse","HEAD",capture=True).strip() != sha:
+        raise ValueError("검토한 버전과 다릅니다. 기존 설치를 보존합니다.")
+    return src
+
+def provision(name):
+    local(HOME).mkdir(mode=0o700,parents=True,exist_ok=True)
+    if name=="graphify":
+        folder=local(TOOLS/"graphify")
+        if not folder.exists():
+            run(ROOT,"uv","venv",str(folder),"--python","3.11")
+        run(ROOT,"uv","pip","install","--python",str(folder/"bin/python"),
+            "--exclude-newer","2026-12-24","graphifyy==0.9.51")
+        return
+    src=checkout(name)
+    if name in ("gstack","gbrain"):
+        run(src,"bun","install","--frozen-lockfile","--ignore-scripts")
+    if name=="gbrain":
+        if not (HOME/".gbrain/config.json").exists():
+            run(src,"bun","src/cli.ts","init","--pglite","--no-embedding")
+        run(src,"bun","src/cli.ts","stats")
+    if name=="crow":
+        run(src,"uv","sync","--frozen","--no-dev","--no-editable","--exclude-newer","2026-12-24")
+        if not (TOOLS/"library").exists():
+            run(src,str(src/".venv/bin/python"),"-m","llmw2","--bundle",str(TOOLS/"library"),"init")
+    if name=="gstack":
+        for host in ("claude","codex"):
+            run(src,"bash","setup","--host",host,"--no-browser","--prefix","--no-team","--no-harness-auto")
+    print(name, "준비", PINS[name][1])
+
+HOSTS = {".agents":".codex", ".claude":".claude"}
+DEFAULTS = ["superpowers","gstack","gbrain"]
+EXTRAS = ["crow","graphify"]
+
+def skills(name, host, create=False):
+    base = TOOLS/"superpowers/skills" if name=="superpowers" else HOME/HOSTS[host]/"skills"
+    pattern = "*/SKILL.md" if name=="superpowers" else "gstack*/SKILL.md"
+    files = {p.parent.name:p.parent for p in base.glob(pattern) if p.is_file()}
+    required = {"brainstorming","writing-plans","test-driven-development"} if name=="superpowers" else {
+        "gstack","gstack-office-hours","gstack-plan-ceo-review","gstack-review","gstack-qa","gstack-retro"}
+    if len(files)<(15 if name=="superpowers" else 64) or not required.issubset(files):
+        raise ValueError("스킬 설치가 끝나지 않았습니다.")
+    if name=="gstack":
+        # 최상위 스킬 아래에 중복된 세부 스킬이 있어 시작 지침만 별도 경로로 연결합니다.
+        entry=local(TOOLS/"entry"/host/"gstack")
+        if create:
+            entry.mkdir(parents=True,exist_ok=True)
+        original=(files["gstack"]/"SKILL.md").resolve()
+        if not original.is_relative_to(TOOLS):
+            raise ValueError("gstack 경로를 확인하세요.")
+        pointer=entry/"SKILL.md"
+        if create and not pointer.is_symlink() and not pointer.exists():
+            with pointer.open("xb") as target:
+                target.write(original.read_bytes())
+        if pointer.is_symlink() or pointer.read_bytes()!=original.read_bytes():
+            raise ValueError("기존 지침을 보존합니다.")
+        files["gstack"]=entry
+    return files
+
+def link_skills(name, create=False):
+    counts=[]
+    for host in HOSTS:
+        folder=local(ROOT/host/"skills")
+        sources=skills(name,host,create)
+        for label,source in sources.items():
+            if not source.resolve().is_relative_to(TOOLS):
+                raise ValueError("설치 경로를 확인하세요.")
+            target=folder/label
+            if create and not target.exists() and not target.is_symlink():
+                target.symlink_to(os.path.relpath(source,folder),target_is_directory=True)
+            if target.resolve()!=source.resolve() or not (target/"SKILL.md").is_file():
+                raise ValueError("기존 스킬을 보존합니다. 연결 상태를 확인하세요.")
+        if name=="gstack" and host==".claude":
+            # 검토 지침에서 참조하는 짧은 경로와 접두사가 붙은 경로를 함께 지원합니다.
+            qa=sources["gstack-qa"]/"sections"
+            for base in (folder,HOME/".claude/skills"):
+                alias=local(base/"qa")/"sections"
+                if create and not alias.exists() and not alias.is_symlink():
+                    alias.parent.mkdir(exist_ok=True)
+                    alias.symlink_to(os.path.relpath(qa,alias.parent),target_is_directory=True)
+                if alias.resolve()!=qa.resolve() or not (alias/"exploratory.md").is_file():
+                    raise ValueError("검토 지침의 검사 절차를 연결할 수 없습니다.")
+        counts.append(str(len(sources)))
+    return "Codex / Claude Code "+" / ".join(counts)
+
+def brain_config(home):
+    conf=local(home/".gbrain/config.json")
+    config=json.loads(conf.read_text(encoding="utf8"))
+    db=Path(config.get("database_path",""))
+    if (config.get("engine")!="pglite" or config.get("embedding_disabled") is not True
+            or not db.resolve().is_relative_to(home.resolve()) or not db.is_dir()):
+        raise ValueError("이 회사의 로컬 데이터베이스만 허용합니다.")
+    return db
+
+def engine(name, *args, capture=False, root=None):
+    root=root or store(name)
+    home=root or HOME
+    if name=="gbrain":
+        if args[0]!="init":
+            brain_config(home)
+        command=["bun",str(TOOLS/"gbrain/src/cli.ts")]
+    elif name=="crow":
+        command=[str(TOOLS/"crow/.venv/bin/python"),"-m","llmw2","--bundle",str(local((root or TOOLS)/"library"))]
+    else:
+        command=[str(TOOLS/"graphify/bin/python"),str(ROOT/"relations.py")]
+    if sys.platform=="darwin" and Path("/usr/bin/sandbox-exec").exists():
+        command=["/usr/bin/sandbox-exec","-p","(version 1)(allow default)(deny network*)",*command]
+    return run(TOOLS,*command,*args,capture=capture,brain_home=home)
+
+def verify(name):
+    local(HOME)
+    if name in PINS:
+        got=run(local(TOOLS/name),"git","rev-parse","HEAD",capture=True).strip()
+        if got!=PINS[name][1]:
+            raise ValueError("설치 버전을 확인하세요.")
+    if name in ("superpowers","gstack"):
+        proof=link_skills(name)
+        if name=="gstack":
+            run(TOOLS/name,"bash","setup","--status",capture=True)
+        return proof
+    if name=="gbrain":
+        engine(name,"stats",capture=True)
+        return "회사 전용 PGlite · 외부 임베딩 꺼짐"
+    if name=="crow":
+        engine(name,"check",capture=True)
+        return "회사 전용 검색 보관함"
+    return engine(name,"--version",capture=True).strip()
+
+def install_tools(names):
+    failures=[]
+    for name in names:
+        try:
+            try:
+                proof=verify(name)
+                result="기존 설치 확인"
+            except (OSError,ValueError,subprocess.SubprocessError):
+                if name in ("superpowers","gstack") and (TOOLS/name/".git").is_dir():
+                    try:
+                        checkout(name)
+                        link_skills(name,create=True)
+                    except (OSError,ValueError):
+                        provision(name)
+                else:
+                    provision(name)
+                if name in ("superpowers","gstack"):
+                    link_skills(name,create=True)
+                proof=verify(name)
+                result="설치 확인"
+            print(name,result,proof,flush=True)
+        except (OSError,ValueError,subprocess.SubprocessError) as exc:
+            failures.append(name)
+            print(name,"보류",str(exc)[:240],file=sys.stderr)
+    if failures:
+        sys.exit("재확인할 도구 · "+", ".join(failures))
+
+def approved_source():
+    source=local(ROOT/"memory-approved")
+    if not source.is_dir() or not any(source.glob("*.md")):
+        raise ValueError("관리자가 검색을 허용한 마크다운 사본을 memory-approved에 넣으세요.")
+    for f in source.iterdir():
+        if f.is_symlink() or not f.is_file() or f.suffix!=".md" or f.name.startswith("."):
+            raise ValueError("승인 폴더에는 일반 마크다운 파일만 두세요.")
+    digest=hashlib.sha256()
+    for f in sorted(source.iterdir()):
+        digest.update(json.dumps([f.name,hashlib.sha256(f.read_bytes()).hexdigest()]).encode())
+    return source,digest.hexdigest()
+
+def index(name):
+    verify(name)
+    source,stamp=approved_source()
+    marker=local(TOOLS/(name+".indexed"))
+    snapshot=local(TOOLS/"stores"/stamp)
+    snapshot.mkdir(mode=0o700,parents=True,exist_ok=True)
+    if name=="gbrain":
+        if not (snapshot/".gbrain/config.json").exists():
+            engine(name,"init","--pglite","--no-embedding",root=snapshot)
+        engine(name,"import",str(source),"--no-embed","--workers","1",root=snapshot)
+    elif name=="crow":
+        if not (snapshot/"library").exists():
+            engine(name,"init",root=snapshot)
+        engine(name,"sync",str(source),"--as-notes",root=snapshot)
+        engine(name,"check",root=snapshot)
+    else:
+        engine(name,str(source),str(local(snapshot/"owner-graph.json")))
+
+    if approved_source()[1]!=stamp:
+        raise ValueError("색인을 만드는 동안 자료가 바뀌었습니다.")
+    marker.write_text(stamp)
+
+def main():
+    if (ROOT/".git").exists() or not local(ROOT/"SCOPE.md").is_file():
+        sys.exit("init으로 준비한 회사 폴더에서 실행하세요.")
+    parser=argparse.ArgumentParser()
+    parser.add_argument("action",choices=["install","status","index","search"])
+    parser.add_argument("name",choices=["core",*DEFAULTS,*EXTRAS])
+    parser.add_argument("query",nargs="?")
+    parser.add_argument("--approved",action="store_true")
+    parser.add_argument("--owner",action="store_true")
+    o=parser.parse_args()
+    names=DEFAULTS if o.name=="core" else [o.name]
+    if o.action=="status":
+        for name in names:
+            try:
+                print(name,verify(name))
+            except (OSError,ValueError,subprocess.SubprocessError):
+                print(name,"확인 대기")
+        return
+    if not o.approved or (o.name=="graphify" and not o.owner):
+        sys.exit("먼저 범위와 승인을 확인하세요. Graphify는 대표 전용입니다.")
+    if o.action=="install":
+        install_tools(names)
+    elif o.action=="index" and o.name in ("gbrain","crow","graphify"):
+        index(o.name)
+    elif o.action=="search" and o.name in ("gbrain","crow") and o.query and not o.query.startswith("-"):
+        verify(o.name)
+        if store(o.name) is None or store(o.name).name!=approved_source()[1]:
+            sys.exit("원본이 바뀌어 이전 검색 결과를 보류합니다.")
+        engine(o.name,"search",o.query,*(["--no-external"] if o.name=="crow" else []))
+    else:
+        parser.error("도구와 작업을 확인하세요.")
+
+if __name__=="__main__":
+    main()

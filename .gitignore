@@ -4,3 +4,8 @@ wiki/
 progress.*
 점검표.md
 SCOPE.md
+.tools/
+memory-approved/
+__pycache__/
+
+.sources-index

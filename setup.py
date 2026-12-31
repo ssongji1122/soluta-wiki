@@ -1,5 +1,6 @@
 """회사 전용 작업 폴더에서만 실행하는 위키 설치와 인계 도구입니다."""
 import json
+import subprocess
 import sys
 import shutil
 import os
@@ -58,11 +59,17 @@ QUESTIONS = {
 CHECKS = {
     "plan":"답과 승인된 자료로 현재 업무 순서와 바꿀 순서를 정리하고 업무 범위와 담당자를 확인하세요.",
     "kit":"작업 폴더의 스킬과 설치 파일을 확인하세요. doctor로 기존 프로그램을 확인하세요.",
-    "install":"비어 있는 전용 폴더에 기본 위키와 운영 모듈을 준비하세요. 기존 자료는 덮어쓰지 마세요.",
+    "install":"회사 폴더에 기본 노트 20개와 공통 모듈을 준비할까요?",
+    "superpowers":"회사 폴더에 Superpowers 전체 스킬을 설치할까요?",
+    "gstack":"업무 진단과 개발 검수에 쓸 gstack 전체 스킬을 설치할까요?",
+    "gbrain":"이 회사만 쓰는 GBrain 로컬 데이터베이스를 준비할까요?",
+    "crow":"승인한 위키 자료를 검색할 Crow를 별도로 설치할까요?",
+    "graphify":"대표 전용 공간에서 Graphify를 사용하시겠어요?",
     "account":"선택한 AI와 저장소가 올바른 회사 계정인지 확인하세요.",
     "read":"허용한 원문을 읽고 제외 자료가 검색되지 않는지 확인하세요.",
     "map":"자료 지도에 원문 위치와 버전을 연결하고 열리는지 확인하세요.",
     "workflow":"반복 업무에 시작 조건, 자동화할 행동, 승인자, 예외와 중지 경로를 연결하세요.",
+    "memory":"검색을 허용한 사본을 따로 정하고 GBrain과 선택한 Crow에서 출처를 대조하세요.",
     "find":"새 대화에서 파일명을 주지 않고 업무 질문으로 원문 구절을 다시 찾으세요.",
     "decision":"실제 선택과 보류 이유를 근거와 연결하고 승인 후 별도 사본에 기록하세요.",
     "publish":"승인된 자료만 열람 범위별로 분리하세요. 원본과 동기화 시각을 대조하세요.",
@@ -98,7 +105,7 @@ def save():
     for key, question in steps().items():
         row=state.get(key,{})
         status=row.get("status","미진행")
-        lines.append("- ["+("x" if status=="확인" else " ")+"] "+question+" · "+status+" · "+row.get("owner","")+" · "+row.get("time",""))
+        lines.append("- ["+("x" if status=="확인" else " ")+"] "+key+" · "+question+" · "+status+" · "+row.get("owner","")+" · "+row.get("time",""))
     target=Path("CHECKLIST.md")
     if not target.is_symlink() and (not target.exists() or target.read_text(encoding="utf8").startswith("# 회사 위키 설치 점검표")):
         with Path("checklist.new").open("x",encoding="utf8") as out:
@@ -106,7 +113,7 @@ def save():
         Path("checklist.new").replace(target)
 
 def install():
-    for name in ("wiki","raw"):
+    for name in ("wiki","raw","memory-approved"):
         if Path(name).is_symlink():
             sys.exit("연결된 폴더에 설치하지 않습니다.")
         Path(name).mkdir(exist_ok=True)
@@ -140,19 +147,173 @@ def show(all_rows=False):
     else:
         print("점검을 마쳤습니다. 실제 검증 범위를 인계하세요.")
 
-def record(key,status,owner):
+def record(key,status,owner,note=None,display=True):
     if key not in steps() or status not in STATUS:
         sys.exit("항목 번호 또는 상태를 확인하세요.")
-    note=sys.stdin.buffer.read().decode("utf8").strip()
+    if note is None:
+        note=sys.stdin.buffer.read().decode("utf8").strip()
     if not note and status=="확인":
         status="대기"
-    if key in QUESTIONS and key in state and (state[key]["note"],state[key]["status"])!=(note,status):
+    if key in QUESTIONS and (state.get(key,{}).get("note"),state.get(key,{}).get("status"))!=(note,status):
         for k,r in state.items():
-            if k not in QUESTIONS and r["status"]=="확인":
+            if k not in QUESTIONS and k not in INSTALLS and r["status"]=="확인":
                 r["status"]="재확인"
     state[key]=dict(status=status,owner=owner,note=note,time=datetime.datetime.now().astimezone().isoformat(timespec="seconds"))
     save()
-    show()
+    if display:
+        show()
+
+INSTALLS = {"install","superpowers","gstack","gbrain","crow","graphify"}
+
+def interview():
+    print("이 회사 폴더의 진행 기록에 답을 저장합니다. 비밀과 실명은 입력하지 마세요.")
+    print("건너뛰려면 엔터, 현재 기록으로 마치려면 /끝, 답을 바꾸려면 /수정 항목ID를 입력하세요.")
+    override=None
+    revisit = all(key in state for key in steps())
+    seen = set()
+    while True:
+        items=steps()
+        key=override or next((k for k in items if k not in state),None)
+        override=None
+        if not key and revisit:
+            key=next((k for k in items if k not in seen and
+                      state[k]["status"] not in ("확인","해당없음")),None)
+        if not key:
+            show(True)
+            return
+        print(key, items[key])
+        if key in state:
+            print("이전 상태",state[key]["status"],"· 엔터를 누르면 이전 기록을 그대로 둡니다.")
+        if key=="map":
+            print("memory-approved에 승인한 사본만 있다면 ‘연결’을 입력하세요. 관리자용 자료 지도에 이 컴퓨터의 파일 경로를 기록합니다.")
+        if key in INSTALLS:
+            print("승인하면 설치합니다. 이 회사 폴더만 사용합니다. 기본 노트 외에는 외부 다운로드가 필요합니다.")
+            print("대표 전용 도구는 ‘대표 승인’, 그 외는 ‘설치’라고 입력하세요.")
+        try:
+            answer=input("> ").strip()
+        except (EOFError, KeyboardInterrupt):
+            return
+        if answer=="/끝":
+            show(True)
+            return
+        if answer.startswith("/수정 "):
+            requested=answer[4:].strip()
+            if requested in items:
+                override=requested
+            else:
+                print("점검표에서 항목ID를 확인하세요.")
+            continue
+        seen.add(key)
+        if not answer and key in state:
+            continue
+        status="보류"
+        note=answer or "나중에 확인"
+        if answer=="해당없음":
+            status=answer
+        elif key in INSTALLS:
+            if answer==("대표 승인" if key=="graphify" else "설치"):
+                try:
+                    import engines
+                    if key=="install":
+                        install()
+                        note="기본 위키와 운영 모듈 준비"
+                    else:
+                        engines.install_tools([key])
+                        note=engines.verify(key)
+                    status="확인"
+                except (OSError,ValueError,subprocess.SubprocessError,SystemExit) as exc:
+                    print(str(exc)[:180])
+                    note="설치 환경과 실행 결과 재확인"
+        elif key=="map" and answer=="연결":
+            try:
+                count=link_sources()
+                note=f"관리자용 자료 지도에 사본 {count}개 연결"
+                status="확인" if count else "대기"
+            except (OSError,ValueError,SystemExit) as exc:
+                print(str(exc)[:180])
+                note="자료 지도와 승인한 사본 재확인"
+        elif answer and not answer.startswith("보류"):
+            if key in QUESTIONS:
+                status="확인"
+            elif answer.startswith("확인 ") and answer[3:].strip():
+                status="확인"
+            else:
+                status="대기"
+        record(key,status,"담당자",note,False)
+        print(key,status)
+
+def link_sources():
+    """관리자가 허용한 사본만 연결하고 본문과 기존 기록은 보존합니다."""
+    import engines
+    import hashlib
+    import html
+
+    directory=engines.local(ROOT/"memory-approved")
+    if not directory.is_dir():
+        sys.exit("먼저 회사 기본 위키를 준비하세요.")
+    listing=engines.local(ROOT/"wiki/자료 지도.md")
+    if not listing.is_file():
+        sys.exit("자료 지도 노트를 확인하세요.")
+    if any(directory.iterdir()):
+        directory,stamp=engines.approved_source()
+    else:
+        stamp="empty"
+    begin="<!-- soluta-sources:"
+    end="<!-- /soluta-sources -->"
+    original=listing.read_text(encoding="utf8")
+    prefix=original
+    suffix=""
+    if begin in original or end in original:
+        if original.count(begin)!=1 or original.count(end)!=1:
+            sys.exit("자료 지도의 중복 표시를 확인하세요. 원본을 유지했습니다.")
+        prefix,block=original.split(begin)
+        checksum,_,rest=block.partition(" -->")
+        old,_,suffix=rest.partition(end)
+        if hashlib.sha256(old.encode()).hexdigest()!=checksum:
+            sys.exit("직접 수정한 자료 목록을 보존했습니다. 편집한 내용을 목록 밖에 옮긴 뒤 다시 연결하세요.")
+    else:
+        prefix=original.rstrip()+"\n\n"
+    files=sorted(directory.glob("*.md"))
+    rows=["","## 승인한 원문 사본","", "이 컴퓨터의 관리자 전용 링크입니다. 외부에 공유하지 마세요.",""]
+    for number,path in enumerate(files,1):
+        label=html.escape(path.name).replace("[","&#91;").replace("]","&#93;").replace("\n"," ")
+        rows.append(f"- [{number:02} · {label}]({path.as_uri()})")
+    if not files:
+        rows.append("현재 승인한 사본이 없습니다.")
+    body="\n".join(rows)+"\n"
+    checksum=hashlib.sha256(body.encode()).hexdigest()
+    updated=prefix+begin+checksum+" -->"+body+end+(suffix or "\n")
+    if updated!=original:
+        with listing.with_suffix(".new").open("x",encoding="utf8") as out:
+            out.write(updated)
+        listing.with_suffix(".new").replace(listing)
+    marker=engines.local(ROOT/".sources-index")
+    marker.write_text(stamp,encoding="utf8")
+    print("자료 지도에 연결한 사본",len(files))
+    return len(files)
+
+def find(query):
+    import engines
+    wiki=engines.local(ROOT/"wiki")
+    paths=sorted(wiki.glob("*.md"))
+    marker=engines.local(ROOT/".sources-index")
+    previous=marker.read_text(encoding="utf8") if marker.is_file() else "empty"
+    if previous!="empty":
+        directory,stamp=engines.approved_source()
+        if stamp!=previous:
+            sys.exit("승인 사본이 바뀌었습니다. 범위를 재확인하고 자료 지도를 다시 연결하세요.")
+        paths+=sorted(directory.glob("*.md"))
+    matches=[]
+    for path in paths:
+        if path.is_symlink() or not path.is_file():
+            continue
+        for i,line in enumerate(path.read_text(encoding="utf8").splitlines(),1):
+            if query.casefold() in line.casefold() and "](file://" not in line:
+                matches.append((path.relative_to(ROOT),i,line[:200]))
+    if previous!="empty" and (marker.read_text(encoding="utf8")!=previous or engines.approved_source()[1]!=previous):
+        sys.exit("검색 중 승인 사본이 바뀌었습니다. 결과를 보류합니다.")
+    for row in matches:
+        print(*row)
 
 if __name__=="__main__":
     args=sys.argv[1:] or ["next"]
@@ -164,7 +325,7 @@ if __name__=="__main__":
         if target.exists() and (not target.is_dir() or any(target.iterdir())):
             sys.exit("기존 자료를 보존합니다. 빈 폴더를 선택하세요.")
         target.mkdir(mode=0o700,parents=True,exist_ok=True)
-        paths=["README.md","AGENTS.md","CLAUDE.md","START.txt","GUIDE.txt","setup.py","SKILL.md",
+        paths=["README.md","AGENTS.md","CLAUDE.md","START.txt","GUIDE.txt","setup.py","engines.py","relations.py","SKILL.md",
                ".agents/skills/soluta-wiki/SKILL.md",".claude/skills/soluta-wiki/SKILL.md"]
         paths+=["Company-Wiki/"+n for n in ("START.md","COURSE.md","assistant.mjs","drive.mjs","mac.mjs","manifest.json")]
         for name in paths:
@@ -178,27 +339,27 @@ if __name__=="__main__":
         (target/"SCOPE.md").write_text("# 자료 사용 범위\n\n별도 승인 전에는 자료를 읽거나 공유하지 않습니다.\n",encoding="utf8")
         (target/".gitignore").write_text("*\n",encoding="utf8")
         print("회사 전용 폴더를 준비했습니다. 그 폴더에서 이어가세요.")
-    elif (ROOT/".git").exists() and cmd in ("install","record"):
+    elif (ROOT/".git").exists() and cmd in ("install","record","interview","sources"):
         sys.exit("init으로 준비한 회사 전용 폴더에서 진행하세요.")
+    elif cmd=="interview":
+        interview()
     elif cmd=="install":
         install()
     elif cmd=="doctor":
-        for name in ("codex","claude","node","obsidian"):
+        for name in ("codex","claude","node","bun","uv","git","obsidian"):
             print(name,"실행 파일 발견" if shutil.which(name) else "직접 확인 대기")
+        for app in ("Obsidian","Google Drive","Notion","Slack"):
+            if Path("/Applications",app+".app").is_dir():
+                print(app,"앱 발견 · 계정과 권한 별도 확인")
         for name in (".agents",".claude"):
             print(name,Path(name,"skills/soluta-wiki/SKILL.md").is_file())
     elif cmd=="record" and len(args)==4:
         record(*args[1:])
     elif cmd in ("next","list"):
         show(cmd=="list")
+    elif cmd=="sources" and args[1:]==["--approved"]:
+        link_sources()
     elif cmd=="find" and len(args)==2 and args[1].strip():
-        if Path("wiki").is_symlink():
-            sys.exit("외부 폴더는 검색하지 않습니다.")
-        for path in sorted(Path("wiki").glob("*.md")):
-            if path.is_symlink() or not path.is_file():
-                continue
-            for i,line in enumerate(path.read_text(encoding="utf8").splitlines(),1):
-                if args[1].casefold() in line.casefold():
-                    print(path.name,i,line[:200])
+        find(args[1])
     else:
-        sys.exit("next, list, record, install, doctor, find 중 하나를 사용하세요.")
+        sys.exit("next, list, record, interview, install, doctor, sources --approved, find 중 하나를 사용하세요.")
