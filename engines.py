@@ -300,6 +300,21 @@ def inspect_vault():
     engine("graphify",str(local(ROOT/"wiki")),str(local(TOOLS/"owner-graph.json")))
 
 
+def direct_matches(query):
+    source,_=approved_source()
+    rows=[]
+    for path in sorted(source.glob("*.md")):
+        for number,text in enumerate(path.read_text(encoding="utf-8-sig").splitlines(),1):
+            if query.strip().casefold() in text.casefold():
+                rows.append(f"{path.name} {number}행 · {text[:180]}")
+                break
+        if len(rows)>=8:
+            break
+    if not rows:
+        return "승인한 원문에서 일치하는 내용을 찾지 못했습니다.\n"
+    return "Crow 후보 없음 · 승인 사본에서 문구 직접 확인\n"+"\n".join(rows)+"\n"
+
+
 def main():
     if (ROOT/".git").exists() or not local(ROOT/"SCOPE.md").is_file():
         sys.exit("init으로 준비한 회사 폴더에서 실행하세요.")
@@ -326,17 +341,22 @@ def main():
         inspect_vault()
     elif o.action=="index" and o.name in ("gbrain","crow","graphify"):
         index(o.name)
-    elif o.action=="search" and o.name in ("gbrain","crow") and o.query and not o.query.startswith("-"):
+    elif o.action=="search" and o.name in ("gbrain","crow") and o.query and o.query.strip() and not o.query.startswith("-"):
         verify(o.name)
         if store(o.name) is None or store(o.name).name!=approved_source()[1]:
             sys.exit("원본이 바뀌어 이전 검색 결과를 보류합니다.")
         result=engine(o.name,"search",o.query,*(["--no-external"] if o.name=="crow" else []),capture=True)
+        if o.name=="crow" and not result.strip():
+            result=direct_matches(o.query)
         current=store(o.name)
         if not current or current.name!=approved_source()[1]:
             sys.exit("검색 중 자료가 변경되어 결과를 보류합니다.")
         if o.name=="gbrain":
             names=json.loads(local(current/"source-names.json").read_text(encoding="utf8"))
             result=re.sub(r"(?m)^(\[[0-9.]+\] )(source-[0-9]+)(?= --)",lambda m:m[1]+names.get(m[2],m[2]),result)
+        import drive
+        for key,row in drive.selected().items():
+            result=result.replace(key+".md",row["file"])
         print(result,end="")
     else:
         parser.error("도구와 작업을 확인하세요.")
