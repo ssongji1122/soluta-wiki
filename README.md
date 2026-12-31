@@ -1,6 +1,6 @@
 ---
 title: 솔루타 회사 위키
-last_updated: 2026-12-31
+last_updated: 2027-01-01
 status: active
 ---
 
@@ -17,6 +17,12 @@ AI가 이 링크만 받았다면 “지금 회사에서 가장 먼저 해결하�
 > https://github.com/ssongji1122/soluta-wiki 를 읽고 회사 위키 설치를 시작해 주세요. 한 번에 하나씩 물어보고, 지금 못 하는 일은 표시하고 넘어가 주세요.
 
 첫 질문은 **“지금 회사에서 가장 먼저 해결하고 싶은 일은 무엇인가요?”**입니다. 이어서 현재 순서, 막히는 곳, 자동화와 표준화 목표, 사람이 승인할 일과 성공 기준을 확인합니다. 회사 자료는 이 GitHub 저장소에 올리지 마세요.
+
+## 이미 시작한 회사라면
+
+설치에 사용한 회사 폴더에서 “회사 위키 이어가기”라고 말하세요. 먼저 현재 단계와 미뤄 둔 자료를 확인합니다. “자료 준비됐어”라고 하면 해당 자료가 필요한 일부터 다시 확인합니다. 보류한 자료가 있어도 나머지는 진행합니다.
+
+이전 버전의 폴더는 백업한 뒤 그 안에서 `npx --ignore-scripts https://github.com/ssongji1122/soluta-wiki --update`로 설치 파일을 갱신할 수 있습니다. 이 명령은 기존 공개 설치본과 내용이 같은 파일만 갱신하고 원본을 따로 보관합니다. 직접 수정한 파일이 있으면 중단합니다. 노트, 원문, 답변, 진행 내역과 계정 설정은 유지합니다. 프로그램 설치 범위는 바뀐 버전에서 다시 확인하세요.
 
 ## 설치할 때 유지할 구조
 
@@ -99,6 +105,48 @@ npx --ignore-scripts https://github.com/ssongji1122/soluta-wiki
 
 Git이나 Python을 사용할 수 없으면 상담을 계속하고 설치 상태는 대기로 남기세요. 계정 인증은 담당자가 직접 합니다. 비용, 권한 변경과 외부 발송은 각각 사전에 확인하세요.
 
+## 단계별 안내와 자동 설치
+
+처음에는 현재 할 일 하나만 묻습니다. 답을 듣고 이미 확인한 부분을 건너뜁니다. 같은 회사에서 허용한 도구는 AI가 직접 설치하고 실행 결과를 점검표에 남깁니다. 사용자 계정 로그인과 새 권한은 별도로 확인합니다.
+
+| 입력 | 실행 범위 |
+| --- | --- |
+| 시작 | 회사 폴더와 상담 기록을 준비합니다. 프로그램은 따로 허용합니다. |
+| 기본 설치 | 기본 노트, Superpowers, gstack, GBrain을 차례로 확인하고 없는 항목을 설치합니다. |
+| 검색 포함 | 기본 설치와 Crow를 함께 준비합니다. |
+| 대표 전용 | 대표가 별도로 허용한 경우에만 Graphify를 설치하고 관계를 확인합니다. |
+
+관리자나 AI가 이미 승인받은 범위는 회사 폴더에서 다음 명령으로 적용합니다. 권한이 없다면 실행하지 마세요.
+
+- `python3 setup.py auto --approved core,crow`는 기본 구성과 Crow를 설치합니다. 대표가 Graphify도 허용했다면 `python3 setup.py auto --approved core,crow,graphify --owner`를 사용합니다.
+- `python3 setup.py auto`는 기존 허용 범위 안에서 설치 상태를 재검사합니다. 허용 범위는 사용자 계정과 회사 폴더, 설치 코드 버전별로 구분합니다. 새 범위를 지정하면 이전 범위를 대체합니다. `--revoke`로 자동 설치를 해제합니다. 프로그램이나 기록은 지우지 않습니다.
+- 필요한 Bun과 uv가 없으면 회사 폴더에 준비합니다. Git과 Python은 실행 전에 필요합니다. macOS에서 사용하기로 한 앱은 설치 허용 목록에 obsidian, slack, notion을 추가할 수 있습니다. Homebrew가 있어야 하며 시스템 권한이 필요한 설치는 별도 확인합니다. google-drive와 onedrive는 기존 앱을 확인하고 관리자 설치가 필요하면 보류합니다.
+- 실행 로그는 회사 폴더의 `.tools/install.log`에 남습니다. 설치하지 못한 프로그램은 다른 항목과 구분합니다. 원인을 해결한 뒤 `python3 setup.py auto --retry`로 다시 확인합니다. 계정 연결과 접근 범위 점검은 설치와 별도입니다.
+
+## 실제 드라이브 연결
+
+Google Drive 또는 OneDrive의 데스크톱 동기화 폴더를 사용합니다. 클라우드 계정에 직접 로그인하거나 전체 드라이브를 수집하지 않습니다. 선택한 파일만 읽고 관리자용 사본을 저장합니다. 원본에 쓰지 않습니다.
+
+1. `python3 setup.py drive list`로 동기화 폴더와 기존 연결을 확인합니다. 회사와 계정, 폴더, 읽을 파일, 사본 저장 위치를 확인하세요.
+2. 승인받은 뒤 `python3 setup.py drive bind google --folder "동기화 폴더의 절대 경로" --file "승인한 파일명" --approved`로 연결합니다. OneDrive는 google을 onedrive로 바꿉니다. 파일이 여러 개면 --file을 반복합니다. 표준 경로 밖에 직접 마운트한 폴더는 관리자가 실제 위치를 확인하고 --mounted를 추가합니다.
+3. 폴더 바로 아래의 UTF-8 텍스트 파일인 md, txt, csv를 각 8MB까지 읽습니다. 온라인 전용 문서와 다른 형식은 지원하는 사본을 준비할 때까지 자료 대기로 둡니다. 동기화 폴더에서 파일을 읽어도 웹의 최신본과 동일한지는 원본에서 따로 확인하세요.
+4. 승인된 자료 전체를 다시 확인한 뒤 `python3 setup.py connect --approved map,crow,gbrain`으로 자료 지도와 선택한 검색 목록을 갱신합니다. 허용한 항목만 남기세요. 다음 업무에서는 `python3 setup.py drive sync`로 지정 파일의 변화를 확인합니다. 변경이나 접근 오류가 있으면 이전 결과를 그대로 쓰지 않습니다. 새 파일은 다시 지정해야 합니다.
+5. `python3 setup.py drive detach 연결번호 --approved`는 연결을 해제하고 관리하던 사본을 로컬 보관 폴더로 옮깁니다. 기존 검색 목록과 지도는 다시 확인하세요. 백그라운드에서 파일을 자동 수집하거나 원본 삭제를 따라 삭제하지 않습니다.
+
+## 나중에 받을 자료
+
+터미널에서 자료가 부족하면 `/나중에 자료명`으로 넘기세요. `/자료`로 목록을 보고 `/준비 자료번호`로 해당 작업을 다시 엽니다. AI는 `python3 setup.py materials list`에서 번호, 담당 역할, 필요한 단계와 보류 상태를 확인합니다. 연결을 확인한 항목만 완료로 기록하세요.
+
+## 회사에 포함되는 스킬
+
+스킬은 작업 절차를 설명하는 지침입니다. 프로그램의 설치 여부와 별도로 확인합니다.
+
+- [솔루타 회사 위키](./SKILL.md)는 질문, 설치와 인계를 진행합니다.
+- [LLM Wiki](./skills/soluta-llm-wiki/SKILL.md)는 카파시의 원문 보존, 노트 갱신, 질문과 검수 방식을 적용합니다.
+- [Crow](./skills/soluta-crow/SKILL.md)는 승인 사본을 검색하고 최신 원문을 대조합니다.
+- [Graphify](./skills/soluta-graphify/SKILL.md)는 대표가 허용한 경우 실제 wiki 폴더에서 직접 연결한 노트와 끊어진 링크를 검사합니다. `python3 setup.py lint`로 먼저 검사하고 `python3 engines.py inspect graphify --owner --approved`로 확인합니다. 결과는 관리자 폴더의 `.tools/owner-graph.txt`와 JSON에 남습니다.
+- [업무 마무리와 증류](./skills/work-footer/SKILL.md)는 확인한 사실과 적용 결과를 구분하고 다음 업무에 다시 쓸 기준을 하나만 제안합니다. ① 반영을 선택하고 쓰기 권한이 있을 때만 기록하고 다시 읽습니다. ② 보류는 저장하지 않습니다. 다음 업무에서 같은 기준을 찾아 실제 결과를 연결합니다. 회사 폴더 밖의 AI 설정은 바꾸지 않습니다.
+
 ## 한 번에 준비하는 도구
 
 회사마다 기본 위키와 8개 업무 모듈을 같은 방식으로 준비합니다. 설치 도중 답하기 어렵다면 넘기세요. 남은 내용은 점검표에 표시됩니다. 스킬은 AI가 읽는 작업 지침입니다.
@@ -120,7 +168,7 @@ AI가 아래 작업을 대신 수행할 수 있습니다. 원본 스킬은 공�
 
 - `python3 setup.py interview`는 한 항목씩 묻습니다. 엔터로 넘기거나 `/끝`으로 마치세요. `/수정 항목ID`로 앞선 답을 고칠 수 있습니다. 같은 폴더에서 다시 실행하면 이어집니다.
 - `python3 setup.py list`에서 보류 항목을 확인합니다. `python3 setup.py install`은 기본 노트를 만들며 기존 노트는 그대로 둡니다.
-- 기본 세 도구를 모두 승인했을 때만 `python3 engines.py install core --approved`를 실행하세요. 하나씩 설치하려면 core를 지우고 superpowers, gstack, gbrain, crow 중 승인한 도구를 넣으세요. 대표 전용 설치는 `python3 engines.py install graphify --approved --owner`입니다.
+- 기본 세 도구를 이번에만 설치할 때는 승인 후 `python3 engines.py install core --approved`를 실행하세요. 하나씩 설치하려면 core를 지우고 superpowers, gstack, gbrain, crow 중 승인한 도구를 넣으세요. 대표 전용 설치는 `python3 engines.py install graphify --approved --owner`입니다.
 - `python3 engines.py status core`로 설치를 다시 확인하세요. 설치 중 문제가 생기면 해당 항목을 보류하고 이어갑니다. 도구는 전용 .tools 폴더에 있고 원래 계정 설정은 유지됩니다. 다른 폴더로 이동할 때는 실행 환경을 새로 준비하세요.
 - 회사 폴더를 Codex나 Claude Code에서 다시 열어 스킬 목록을 확인하세요. gstack 명령에서 기존 개인 계정 설정이 보이면 멈추고 이 회사 폴더의 .tools/home과 .tools/gstack을 각각 전용 홈과 gstack 경로로 지정하세요. 별도 연결을 승인하기 전에는 다른 기기나 원격 데이터베이스에 동기화하지 마세요.
 

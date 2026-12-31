@@ -1,6 +1,9 @@
 """회사 전용 설치 경로와 승인된 도구의 실행 범위를 관리합니다."""
 import argparse
+from contextlib import contextmanager
 import hashlib
+import tempfile
+import re
 import json
 import os
 from pathlib import Path
@@ -33,7 +36,9 @@ def store(name):
     return local(TOOLS/"stores"/key)
 
 def env(brain_home=None):
-    return dict(PATH=os.environ["PATH"], HOME=str(HOME), LANG="en_US.UTF-8",
+    bins=[TOOLS/"runtime/bin",TOOLS/"runtime/python/bin"]
+    path=os.pathsep.join([str(folder) for folder in bins if folder.is_dir()]+[os.environ["PATH"]])
+    return dict(PATH=path, HOME=str(HOME), LANG="en_US.UTF-8",
                 LC_ALL="en_US.UTF-8", GBRAIN_HOME=str(brain_home or HOME), GBRAIN_NO_BANNER="1",
                 GIT_TERMINAL_PROMPT="0", CI="1", GSTACK_SKIP_COREUTILS="1",
                 GSTACK_SETUP_SKIP_CSO_BUILD="1", GSTACK_SKIP_ASIDE="1",
@@ -42,11 +47,27 @@ def env(brain_home=None):
                 CODEX_HOME=str(HOME/".codex"), CLAUDE_CONFIG_DIR=str(HOME/".claude"),
                 UV_NO_PROGRESS="1", PYTHONUTF8="1", PYTHONNOUSERSITE="1")
 
+_install_log = None
+
+
+@contextmanager
+def setup_log():
+    global _install_log
+    local(TOOLS).mkdir(mode=0o700,exist_ok=True)
+    path=local(TOOLS/"install.log")
+    with path.open("a",encoding="utf8") as logfile:
+        _install_log=logfile
+        try:
+            yield
+        finally:
+            _install_log=None
+
+
 def run(folder, *args, data=None, capture=False, brain_home=None):
     outcome = subprocess.run(args, cwd=folder, env=env(brain_home), check=True, timeout=720,
                              stdin=subprocess.DEVNULL if data is None else None,
                              input=data, text=True, encoding="utf8",
-                             stdout=subprocess.PIPE if capture else None)
+                             stdout=subprocess.PIPE if capture else _install_log, stderr=_install_log)
     return outcome.stdout
 
 def checkout(name):
@@ -170,7 +191,11 @@ def engine(name, *args, capture=False, root=None):
 
 def verify(name):
     local(HOME)
+    if name=="graphify" and not (TOOLS/"graphify/bin/python").is_file():
+        raise ValueError("Graphify 실행 파일을 확인하세요.")
     if name in PINS:
+        if not (local(TOOLS/name)/".git").is_dir():
+            raise ValueError("설치 파일이 없습니다.")
         got=run(local(TOOLS/name),"git","rev-parse","HEAD",capture=True).strip()
         if got!=PINS[name][1]:
             raise ValueError("설치 버전을 확인하세요.")
@@ -185,7 +210,10 @@ def verify(name):
     if name=="crow":
         engine(name,"check",capture=True)
         return "회사 전용 검색 보관함"
-    return engine(name,"--version",capture=True).strip()
+    result=engine(name,"--version",capture=True).strip()
+    if result!="Graphify 0.9.51":
+        raise ValueError("검토한 Graphify 버전과 다릅니다.")
+    return result
 
 def install_tools(names):
     failures=[]
@@ -215,13 +243,15 @@ def install_tools(names):
         sys.exit("재확인할 도구 · "+", ".join(failures))
 
 def approved_source():
+    import drive
+    drive.verify_sources()
     source=local(ROOT/"memory-approved")
     if not source.is_dir() or not any(source.glob("*.md")):
         raise ValueError("관리자가 검색을 허용한 마크다운 사본을 memory-approved에 넣으세요.")
     for f in source.iterdir():
         if f.is_symlink() or not f.is_file() or f.suffix!=".md" or f.name.startswith("."):
             raise ValueError("승인 폴더에는 일반 마크다운 파일만 두세요.")
-    digest=hashlib.sha256()
+    digest=hashlib.sha256(b"source-map-v2")
     for f in sorted(source.iterdir()):
         digest.update(json.dumps([f.name,hashlib.sha256(f.read_bytes()).hexdigest()]).encode())
     return source,digest.hexdigest()
@@ -235,7 +265,24 @@ def index(name):
     if name=="gbrain":
         if not (snapshot/".gbrain/config.json").exists():
             engine(name,"init","--pglite","--no-embedding",root=snapshot)
-        engine(name,"import",str(source),"--no-embed","--workers","1",root=snapshot)
+        # GBrain에서 일부 기본 파일명을 생략하므로 원문을 보존하고 읽기용 사본에 고유 이름을 붙입니다.
+        docs=sorted(source.glob("*.md"))
+        with tempfile.TemporaryDirectory(dir=TOOLS) as tmp:
+            names={}
+            for i,path in enumerate(docs,1):
+                alias=f"source-{i:05d}"
+                (Path(tmp)/(alias+".md")).write_bytes(path.read_bytes())
+                names[alias]=path.name
+            result=engine(name,"import",tmp,"--no-embed","--workers","1","--json",root=snapshot,capture=True)
+            info=json.loads(result)
+            pages=engine(name,"stats",root=snapshot,capture=True)
+            count=re.search(r"^Pages:\s+(\d+)",pages,re.M)
+            if (info.get("status")!="success" or info.get("total_files")!=len(docs)
+                    or info.get("imported",0)+info.get("unchanged",0)!=len(docs)
+                    or not count or int(count[1])!=len(docs)):
+                raise ValueError("GBrain에서 읽은 문서와 승인한 사본 수가 다릅니다.")
+            local(snapshot/"source-names.json").write_text(json.dumps(names,ensure_ascii=False),encoding="utf8")
+            print("GBrain 원문 대조",len(docs),"건")
     elif name=="crow":
         if not (snapshot/"library").exists():
             engine(name,"init",root=snapshot)
@@ -248,11 +295,31 @@ def index(name):
         raise ValueError("색인을 만드는 동안 자료가 바뀌었습니다.")
     marker.write_text(stamp)
 
+def inspect_vault():
+    verify("graphify")
+    engine("graphify",str(local(ROOT/"wiki")),str(local(TOOLS/"owner-graph.json")))
+
+
+def direct_matches(query):
+    source,_=approved_source()
+    rows=[]
+    for path in sorted(source.glob("*.md")):
+        for number,text in enumerate(path.read_text(encoding="utf-8-sig").splitlines(),1):
+            if query.strip().casefold() in text.casefold():
+                rows.append(f"{path.name} {number}행 · {text[:180]}")
+                break
+        if len(rows)>=8:
+            break
+    if not rows:
+        return "승인한 원문에서 일치하는 내용을 찾지 못했습니다.\n"
+    return "Crow 후보 없음 · 승인 사본에서 문구 직접 확인\n"+"\n".join(rows)+"\n"
+
+
 def main():
     if (ROOT/".git").exists() or not local(ROOT/"SCOPE.md").is_file():
         sys.exit("init으로 준비한 회사 폴더에서 실행하세요.")
     parser=argparse.ArgumentParser()
-    parser.add_argument("action",choices=["install","status","index","search"])
+    parser.add_argument("action",choices=["install","status","index","search","inspect"])
     parser.add_argument("name",choices=["core",*DEFAULTS,*EXTRAS])
     parser.add_argument("query",nargs="?")
     parser.add_argument("--approved",action="store_true")
@@ -270,13 +337,27 @@ def main():
         sys.exit("먼저 범위와 승인을 확인하세요. Graphify는 대표 전용입니다.")
     if o.action=="install":
         install_tools(names)
+    elif o.action=="inspect" and o.name=="graphify":
+        inspect_vault()
     elif o.action=="index" and o.name in ("gbrain","crow","graphify"):
         index(o.name)
-    elif o.action=="search" and o.name in ("gbrain","crow") and o.query and not o.query.startswith("-"):
+    elif o.action=="search" and o.name in ("gbrain","crow") and o.query and o.query.strip() and not o.query.startswith("-"):
         verify(o.name)
         if store(o.name) is None or store(o.name).name!=approved_source()[1]:
             sys.exit("원본이 바뀌어 이전 검색 결과를 보류합니다.")
-        engine(o.name,"search",o.query,*(["--no-external"] if o.name=="crow" else []))
+        result=engine(o.name,"search",o.query,*(["--no-external"] if o.name=="crow" else []),capture=True)
+        if o.name=="crow" and not result.strip():
+            result=direct_matches(o.query)
+        current=store(o.name)
+        if not current or current.name!=approved_source()[1]:
+            sys.exit("검색 중 자료가 변경되어 결과를 보류합니다.")
+        if o.name=="gbrain":
+            names=json.loads(local(current/"source-names.json").read_text(encoding="utf8"))
+            result=re.sub(r"(?m)^(\[[0-9.]+\] )(source-[0-9]+)(?= --)",lambda m:m[1]+names.get(m[2],m[2]),result)
+        import drive
+        for key,row in drive.selected().items():
+            result=result.replace(key+".md",row["file"])
+        print(result,end="")
     else:
         parser.error("도구와 작업을 확인하세요.")
 

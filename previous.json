@@ -1,0 +1,33 @@
+{
+  "setup.py": [
+    "0afcb1d53f98825ee7a30f327d4cd946c8fe95da13f093dccaee4ec5382cbc46"
+  ],
+  "engines.py": [
+    "0dcf02991e8e5eb014ac023dcd7526474611b6ca098819e46368c230488f8d97"
+  ],
+  "relations.py": [
+    "15b6d122b6d309a4a3ed6a280ddfb9aae5b10b3115a13ca7cd9716d0e28f16ae"
+  ],
+  "README.md": [
+    "2188a8a39741825aa8c5c462643bc2094a3d8e80eb5d442da33ab85efdc99627",
+    "9f3d55f9c934e66473f448f180517d4d6d40ff565e7b1bb6fc9890e85deac830"
+  ],
+  "START.txt": [
+    "b1ed9f06ec14fd4f303b46f47b964bed1bcaaf0c65bcbd586a1f55c5c8a7fbb9"
+  ],
+  "GUIDE.txt": [
+    "9dff111e469058e04d2c802e74c113622bac8ebfe347e81e0649532262a157b6"
+  ],
+  "SKILL.md": [
+    "beaf34334b4c304f95e37a5c68b6661b90899b38c05c3091e16be07c528c03ad",
+    "957c4b43b11521e4e3e2201923509f0e77b7a496211a2881803852f72197bfb9"
+  ],
+  ".agents/skills/soluta-wiki/SKILL.md": [
+    "beaf34334b4c304f95e37a5c68b6661b90899b38c05c3091e16be07c528c03ad",
+    "957c4b43b11521e4e3e2201923509f0e77b7a496211a2881803852f72197bfb9"
+  ],
+  ".claude/skills/soluta-wiki/SKILL.md": [
+    "beaf34334b4c304f95e37a5c68b6661b90899b38c05c3091e16be07c528c03ad",
+    "957c4b43b11521e4e3e2201923509f0e77b7a496211a2881803852f72197bfb9"
+  ]
+}

@@ -1,5 +1,6 @@
 """회사 전용 작업 폴더에서만 실행하는 위키 설치와 인계 도구입니다."""
 import json
+import re
 import subprocess
 import sys
 import shutil
@@ -8,6 +9,9 @@ import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT))
+import guided
+
 BASE = Path.cwd()
 os.chdir(ROOT)
 if not (ROOT / "START.txt").is_file():
@@ -86,11 +90,12 @@ if STATE.is_symlink():
 state = json.loads(STATE.read_text(encoding="utf8")) if STATE.exists() else {}
 def steps():
     items = dict(QUESTIONS)
-    chosen = " ".join(state.get(k,{}).get("note","") for k in ("channel","tools","source","ai")).lower()
+    chosen = " ".join(state.get(k,{}).get("note","") for k in ("channel","tools","source","ai") if state.get(k,{}).get("status")=="확인").lower()
+    google_text = re.sub(r"one\s*drive|원\s*드라이브","",chosen)
     for key, question in CHECKS.items():
         if key == "account":
-            for name, words in {"Drive":("drive","드라이브"), "Notion":("notion","노션"), "Obsidian":("obsidian","옵시디언"), "Slack":("slack","슬랙")}.items():
-                if any(w in chosen for w in words):
+            for name, words in {"Drive":("drive","드라이브"), "OneDrive":("onedrive","원드라이브","one drive","원 드라이브"), "Notion":("notion","노션"), "Obsidian":("obsidian","옵시디언"), "Slack":("slack","슬랙")}.items():
+                if any(w in (google_text if name=="Drive" else chosen) for w in words):
                     for suffix, label in (("install","기존 설치와 실행"),("account","회사 계정 연결"),("scope","최소 읽기 권한"),("test","실제 동작과 연결 해제")):
                         items[name+"-"+suffix] = name+" · "+label+"을 확인하세요."
         items[key] = question
@@ -106,6 +111,9 @@ def save():
         row=state.get(key,{})
         status=row.get("status","미진행")
         lines.append("- ["+("x" if status=="확인" else " ")+"] "+key+" · "+question+" · "+status+" · "+row.get("owner","")+" · "+row.get("time",""))
+    lines.extend(["","## 나중에 연결할 자료",""])
+    for mid,row in guided.pending().items():
+        lines.append(f"- {mid} · {row['name']} · {row['owner']} · {row['status']} → {', '.join(row['tasks'])}")
     target=Path("CHECKLIST.md")
     if not target.is_symlink() and (not target.exists() or target.read_text(encoding="utf8").startswith("# 회사 위키 설치 점검표")):
         with Path("checklist.new").open("x",encoding="utf8") as out:
@@ -126,6 +134,12 @@ def install():
                 out.write("# "+name+"\n\n"+body+"\n")
     print("기본 노트와 공통 모듈을 준비했습니다. 계정과 권한은 따로 확인하세요.")
 
+def show_task(key,items):
+    group = "업무 상담" if key in QUESTIONS else "설치" if key in INSTALLS or key.endswith("-install") else "연결과 검증"
+    print(f"[{list(items).index(key)+1}/{len(items)} · {group}]",flush=True)
+    print(key, items[key],flush=True)
+
+
 def show(all_rows=False):
     items=steps()
     remaining=[]
@@ -140,10 +154,22 @@ def show(all_rows=False):
         if all_rows:
             print(key,status,text,row.get("note",""),row.get("owner",""),row.get("time",""))
     print("확인",sum(state.get(k,{}).get("status")=="확인" for k in items),"전체",len(items),"남은 항목",len(remaining))
-    if new:
-        print(new[0],items[new[0]])
+    material=next(guided.priority(state),None)
+    waiting=[(mid,r) for mid,r in guided.pending().items() if r["status"]!="완료"]
+    if waiting and not all_rows:
+        print("나중에 연결할 자료",len(waiting),"건 ·",waiting[0][0],waiting[0][1]["name"])
+    if all_rows:
+        for mid,row in waiting:
+            print(mid,row["name"],row["owner"],row["status"],"→",", ".join(row["tasks"]))
+    if material:
+        print(material[0],"자료가 준비되어 연결을 확인합니다.")
+        show_task(material[1],items)
+    elif new:
+        show_task(new[0],items)
     elif remaining:
         print("첫 점검을 마쳤습니다. 남은 항목부터 이어갈 수 있습니다.",remaining[0],items[remaining[0]])
+    elif waiting:
+        print("현재 작업을 마쳤습니다. 다음에 확인할 자료",waiting[0][0],waiting[0][1]["name"])
     else:
         print("점검을 마쳤습니다. 실제 검증 범위를 인계하세요.")
 
@@ -152,11 +178,23 @@ def record(key,status,owner,note=None,display=True):
         sys.exit("항목 번호 또는 상태를 확인하세요.")
     if note is None:
         note=sys.stdin.buffer.read().decode("utf8").strip()
+    if key in INSTALLS and status=="확인":
+        if key=="install":
+            if any(not (ROOT/"wiki"/(n+".md")).is_file() for n in NOTES):
+                status="대기"
+        else:
+            import engines
+            try:
+                engines.verify(key)
+            except (OSError,ValueError,subprocess.SubprocessError):
+                status="대기"
+    if key.endswith("-install") and status=="확인" and not guided.app_present(key[:-8]):
+        status="대기"
     if not note and status=="확인":
         status="대기"
-    if key in QUESTIONS and (state.get(key,{}).get("note"),state.get(key,{}).get("status"))!=(note,status):
+    if key in QUESTIONS and key in state and (state[key]["note"],state[key]["status"])!=(note,status):
         for k,r in state.items():
-            if k not in QUESTIONS and k not in INSTALLS and r["status"]=="확인":
+            if k not in QUESTIONS and k not in INSTALLS and not k.endswith("-install") and r["status"]=="확인":
                 r["status"]="재확인"
     state[key]=dict(status=status,owner=owner,note=note,time=datetime.datetime.now().astimezone().isoformat(timespec="seconds"))
     save()
@@ -165,15 +203,89 @@ def record(key,status,owner,note=None,display=True):
 
 INSTALLS = {"install","superpowers","gstack","gbrain","crow","graphify"}
 
+def perform_install(key):
+    import engines
+    if key=="install":
+        install()
+        if not all(Path("wiki",name+".md").is_file() for name in NOTES):
+            raise ValueError("기본 노트를 확인하세요.")
+        return "기본 노트 20개와 공통 업무 항목 8개 확인"
+    if key.endswith("-install"):
+        return guided.app_install(key[:-8])
+    with engines.setup_log():
+        try:
+            return "기존 설치 확인 · "+engines.verify(key)
+        except (OSError,ValueError,subprocess.SubprocessError):
+            guided.dependencies(key)
+        engines.install_tools([key])
+        return engines.verify(key)
+
+
+def advance(retry=False, apps_only=False, verify_existing=False):
+    allowed=guided.allowed()
+    if not allowed:
+        return
+    items=steps()
+    targets=[k for k in items if (k in allowed or
+             (k.endswith("-install") and guided.APPS.get(k[:-8]) in allowed))]
+    for position,key in enumerate(targets,1):
+        app=key[:-8] if key.endswith("-install") else ""
+        if apps_only and not app:
+            continue
+        if guided.APPS.get(app,key) not in allowed:
+            continue
+        previous=state.get(key,{})
+        if not retry and previous.get("status") in ("보류","해당없음"):
+            continue
+        if previous.get("status")=="확인" and not (retry or verify_existing):
+            continue
+        print(f"[자동 설치 {position}/{len(targets)}] {key} · 기존 설치 확인 중",flush=True)
+        try:
+            note=perform_install(key)
+            status="확인"
+        except (OSError, ValueError, KeyError, subprocess.SubprocessError, SystemExit) as exc:
+            print("설치 보류",str(exc)[:180],"· .tools/install.log를 확인하세요.",flush=True)
+            status="보류"
+            note="설치 환경 재확인 후 다시 시도"
+        if previous.get("status")!=status or previous.get("note")!=note:
+            record(key,status,"설치 도구",note,False)
+        print(key,status,note,flush=True)
+
+
+def refresh_apps():
+    import guided
+    print("이 회사의 자동 설치 범위",", ".join(sorted(guided.allowed())) or "미설정")
+    for app in guided.APPS:
+        if app+"-install" in steps():
+            print(guided.app_present(app) or app+" 설치 확인 대기")
+
+
 def interview():
+    advance(verify_existing=True)
     print("이 회사 폴더의 진행 기록에 답을 저장합니다. 비밀과 실명은 입력하지 마세요.")
     print("건너뛰려면 엔터, 현재 기록으로 마치려면 /끝, 답을 바꾸려면 /수정 항목ID를 입력하세요.")
+    print("자동 설치를 이미 허용했다면 해당 도구를 다시 묻지 않습니다. /자료로 보류한 목록을 확인하세요.")
+    waiting=[(mid,row) for mid,row in guided.pending().items() if row["status"]=="자료 대기"]
+    for mid,row in waiting:
+        print(mid,row["name"],"자료가 준비됐나요? 준비됐다면 ‘준비’, 나중에 확인하려면 엔터를 누르세요.")
+        try:
+            reply=input("> ").strip()
+        except (KeyboardInterrupt, EOFError):
+            return
+        if reply=="/끝":
+            show(True)
+            return
+        if reply=="준비":
+            guided.material("ready",[mid],state)
+            save()
+            break
     override=None
     revisit = all(key in state for key in steps())
     seen = set()
     while True:
         items=steps()
-        key=override or next((k for k in items if k not in state),None)
+        ready=next((k for _,k in guided.priority(state) if k not in seen),None)
+        key=override or ready or next((k for k in items if k not in state),None)
         override=None
         if not key and revisit:
             key=next((k for k in items if k not in seen and
@@ -181,14 +293,22 @@ def interview():
         if not key:
             show(True)
             return
-        print(key, items[key])
+        show_task(key,items)
         if key in state:
             print("이전 상태",state[key]["status"],"· 엔터를 누르면 이전 기록을 그대로 둡니다.")
         if key=="map":
             print("memory-approved에 승인한 사본만 있다면 ‘연결’을 입력하세요. 관리자용 자료 지도에 이 컴퓨터의 파일 경로를 기록합니다.")
+        if key=="install":
+            print("기본 프로그램까지 한 번에 허용하려면 ‘기본 설치’를 입력하세요. 노트와 Superpowers, gstack, GBrain을 준비하고 이 컴퓨터의 같은 회사 폴더에서만 기억합니다. 설치에 필요한 Bun을 포함합니다. /해제로 자동 설치를 중지합니다.")
+        if key in guided.TASKS:
+            print("자료가 부족하면 ‘/나중에 자료명’을 입력하세요. 다른 작업은 계속할 수 있습니다.")
+        if key.endswith("-install"):
+            print("앱이 이미 있으면 ‘설치’로 확인하세요. 없으면 허용된 프로그램만 설치합니다.")
         if key in INSTALLS:
             print("승인하면 설치합니다. 이 회사 폴더만 사용합니다. 기본 노트 외에는 외부 다운로드가 필요합니다.")
             print("대표 전용 도구는 ‘대표 승인’, 그 외는 ‘설치’라고 입력하세요.")
+        elif key not in QUESTIONS:
+            print("확인했으면 ‘확인’ 뒤에 근거를 적고, 미확인은 엔터로 넘기세요.")
         try:
             answer=input("> ").strip()
         except (EOFError, KeyboardInterrupt):
@@ -196,6 +316,30 @@ def interview():
         if answer=="/끝":
             show(True)
             return
+        if answer.startswith("/준비 "):
+            mid=answer.split(" ",1)[1].strip()
+            if mid in guided.pending():
+                guided.material("ready",[mid],state)
+                save()
+                seen.difference_update(guided.pending()[mid]["tasks"])
+            else:
+                print("등록된 자료 번호를 확인하세요.")
+            continue
+        if answer=="/자료":
+            show(True)
+            continue
+        if answer=="/해제":
+            guided.revoke()
+            print("이 회사의 자동 설치 허용을 해제했습니다.")
+            continue
+        if answer.startswith("/나중에 ") and key in guided.TASKS:
+            guided.material("add",["담당자",key],state,label=answer.split(" ",1)[1])
+            answer="보류 · 자료 대기"
+        if key=="install" and answer=="기본 설치":
+            guided.grant("core")
+            advance(retry=True)
+            seen.update(guided.CORE)
+            continue
         if answer.startswith("/수정 "):
             requested=answer[4:].strip()
             if requested in items:
@@ -210,16 +354,10 @@ def interview():
         note=answer or "나중에 확인"
         if answer=="해당없음":
             status=answer
-        elif key in INSTALLS:
+        elif key in INSTALLS or key.endswith("-install"):
             if answer==("대표 승인" if key=="graphify" else "설치"):
                 try:
-                    import engines
-                    if key=="install":
-                        install()
-                        note="기본 위키와 운영 모듈 준비"
-                    else:
-                        engines.install_tools([key])
-                        note=engines.verify(key)
+                    note=perform_install(key)
                     status="확인"
                 except (OSError,ValueError,subprocess.SubprocessError,SystemExit) as exc:
                     print(str(exc)[:180])
@@ -241,6 +379,18 @@ def interview():
                 status="대기"
         record(key,status,"담당자",note,False)
         print(key,status)
+        for mid,row in guided.pending().items():
+            if (row["status"]=="연결 대기" and key in row["tasks"]
+                    and all(state.get(t,{}).get("status") in ("확인","해당없음") for t in row["tasks"])):
+                guided.material("done",[mid],state)
+                save()
+        if key in ("channel","tools","source","ai"):
+            advance_apps_if_selected()
+
+
+def advance_apps_if_selected():
+    if set(guided.APPS.values()).intersection(guided.allowed()):
+        advance(apps_only=True)
 
 def link_sources():
     """관리자가 허용한 사본만 연결하고 본문과 기존 기록은 보존합니다."""
@@ -254,6 +404,9 @@ def link_sources():
     listing=engines.local(ROOT/"wiki/자료 지도.md")
     if not listing.is_file():
         sys.exit("자료 지도 노트를 확인하세요.")
+    import drive
+    drive.verify_sources()
+    originals=drive.selected()
     if any(directory.iterdir()):
         directory,stamp=engines.approved_source()
     else:
@@ -277,7 +430,13 @@ def link_sources():
     rows=["","## 승인한 원문 사본","", "이 컴퓨터의 관리자 전용 링크입니다. 외부에 공유하지 마세요.",""]
     for number,path in enumerate(files,1):
         label=html.escape(path.name).replace("[","&#91;").replace("]","&#93;").replace("\n"," ")
-        rows.append(f"- [{number:02} · {label}]({path.as_uri()})")
+        row=originals.get(path.stem)
+        if row:
+            source=Path(row["folder"])/row["file"]
+            label=html.escape(source.name).replace("[","&#91;").replace("]","&#93;").replace("\n"," ")
+            rows.append(f"- [{number:02} · {label}]({source.as_uri()}) · [확인한 사본]({path.as_uri()})")
+        else:
+            rows.append(f"- [{number:02} · {label}]({path.as_uri()})")
     if not files:
         rows.append("현재 승인한 사본이 없습니다.")
     body="\n".join(rows)+"\n"
@@ -325,8 +484,9 @@ if __name__=="__main__":
         if target.exists() and (not target.is_dir() or any(target.iterdir())):
             sys.exit("기존 자료를 보존합니다. 빈 폴더를 선택하세요.")
         target.mkdir(mode=0o700,parents=True,exist_ok=True)
-        paths=["README.md","AGENTS.md","CLAUDE.md","START.txt","GUIDE.txt","setup.py","engines.py","relations.py","SKILL.md",
+        paths=["README.md","AGENTS.md","CLAUDE.md","START.txt","GUIDE.txt","setup.py","engines.py","relations.py","guided.py","drive.py","distill.py","SKILL.md",
                ".agents/skills/soluta-wiki/SKILL.md",".claude/skills/soluta-wiki/SKILL.md"]
+        paths += ["skills/"+name+"/SKILL.md" for name in guided.EXTRA_SKILLS]
         paths+=["Company-Wiki/"+n for n in ("START.md","COURSE.md","assistant.mjs","drive.mjs","mac.mjs","manifest.json")]
         for name in paths:
             src=ROOT/name
@@ -335,31 +495,140 @@ if __name__=="__main__":
             (target/name).parent.mkdir(parents=True,exist_ok=True)
             with (target/name).open("xb") as out:
                 out.write(src.read_bytes())
+        for app in (".agents",".claude"):
+            for name in guided.EXTRA_SKILLS:
+                src=target/"skills"/name/"SKILL.md"
+                dest=target/app/"skills"/name/"SKILL.md"
+                dest.parent.mkdir(parents=True,exist_ok=True)
+                with dest.open("xb") as out:
+                    out.write(src.read_bytes())
         (target/"Company-Wiki/access.json").write_text('{"team":"","app":"","members":[]}',encoding="utf8")
         (target/"SCOPE.md").write_text("# 자료 사용 범위\n\n별도 승인 전에는 자료를 읽거나 공유하지 않습니다.\n",encoding="utf8")
         (target/".gitignore").write_text("*\n",encoding="utf8")
         print("회사 전용 폴더를 준비했습니다. 그 폴더에서 이어가세요.")
-    elif (ROOT/".git").exists() and cmd in ("install","record","interview","sources"):
+    elif cmd in ("install","record","interview","sources","auto","connect","materials","lint","drive") and ((ROOT/".git").exists() or not (ROOT/"SCOPE.md").is_file() or (ROOT/"SCOPE.md").is_symlink()):
         sys.exit("init으로 준비한 회사 전용 폴더에서 진행하세요.")
+    elif cmd=="auto":
+        import argparse
+        parser=argparse.ArgumentParser()
+        parser.add_argument("--approved")
+        parser.add_argument("--owner",action="store_true")
+        parser.add_argument("--retry",action="store_true")
+        parser.add_argument("--revoke",action="store_true")
+        opts=parser.parse_args(args[1:])
+        if opts.revoke:
+            guided.revoke()
+        else:
+            if opts.approved:
+                guided.grant(opts.approved,opts.owner)
+            refresh_apps()
+            advance(opts.retry or bool(opts.approved),verify_existing=True)
+        show()
+    elif cmd=="drive":
+        import drive
+        guided.company()
+        try:
+            outcome=drive.run(args[1:])
+            if outcome is not None:
+                changed,failures=outcome
+                if changed or failures:
+                    for key in ("map","memory","find","publish","deny","change"):
+                        if key in state and state[key]["status"]=="확인":
+                            state[key]["status"]="재확인"
+                    save()
+                if failures:
+                    sys.exit("원문을 다시 확인할 때까지 검색을 보류합니다. 연결을 해제하거나 동기화를 확인하세요.")
+                print("자료 지도와 검색 목록은 허용한 범위만 다시 연결하세요.")
+        except (OSError,ValueError) as exc:
+            sys.exit(str(exc))
+    elif cmd=="connect":
+        import argparse
+        import engines
+        guided.company()
+        parser=argparse.ArgumentParser()
+        parser.add_argument("--approved",required=True)
+        parser.add_argument("--owner",action="store_true")
+        opts=parser.parse_args(args[1:])
+        names=set(opts.approved.split(","))
+        if not names.issubset({"map","crow","gbrain","graphify"}) or ("graphify" in names and not opts.owner):
+            sys.exit("승인한 자료 연결 범위와 대표 전용 여부를 확인하세요.")
+        waiting=[]
+        for name in ("map","crow","gbrain","graphify"):
+            if name not in names:
+                continue
+            print("연결 검사",name,flush=True)
+            try:
+                if name=="map":
+                    count=link_sources()
+                    record("map","확인" if count else "대기","설치 도구",f"원문 사본 {count}개",False)
+                    if not count:
+                        waiting.append(name)
+                elif name=="graphify":
+                    engines.inspect_vault()
+                else:
+                    engines.index(name)
+                if name not in waiting:
+                    print(name,"처리 확인",flush=True)
+            except (OSError,ValueError,subprocess.SubprocessError,SystemExit) as exc:
+                waiting.append(name)
+                print(name,"대기",str(exc)[:140])
+                if name=="map":
+                    record("map","대기","설치 도구","자료 지도 연결 재확인",False)
+        if names.intersection({"crow","gbrain","graphify"}):
+            note="연결 대기 · "+", ".join(waiting) if waiting else "처리한 도구 · "+", ".join(sorted(names))+" · 실제 질문과 원문 대조 필요"
+            record("memory","대기","설치 도구",note,False)
+        show()
+        if waiting:
+            sys.exit("보류한 연결이 있습니다. 다른 작업은 계속할 수 있습니다.")
+    elif cmd=="materials":
+        guided.company()
+        if len(args)>1 and args[1]!="list":
+            guided.material(args[1],args[2:],state)
+            save()
+        show(len(args)==1 or args[1]=="list")
     elif cmd=="interview":
         interview()
     elif cmd=="install":
         install()
     elif cmd=="doctor":
+        if (ROOT/"SCOPE.md").is_file():
+            refresh_apps()
         for name in ("codex","claude","node","bun","uv","git","obsidian"):
             print(name,"실행 파일 발견" if shutil.which(name) else "직접 확인 대기")
-        for app in ("Obsidian","Google Drive","Notion","Slack"):
+        for app in ("Obsidian","Google Drive","OneDrive","Notion","Slack"):
             if Path("/Applications",app+".app").is_dir():
                 print(app,"앱 발견 · 계정과 권한 별도 확인")
         for name in (".agents",".claude"):
             print(name,Path(name,"skills/soluta-wiki/SKILL.md").is_file())
     elif cmd=="record" and len(args)==4:
-        record(*args[1:])
+        guided.company()
+        record(*args[1:],display=False)
+        advance()
+        show()
     elif cmd in ("next","list"):
+        if cmd=="next" and (ROOT/"SCOPE.md").is_file():
+            advance()
         show(cmd=="list")
+    elif cmd=="lint":
+        guided.company()
+        from relations import scan
+        notes,paths,broken,isolated=scan(ROOT/"wiki")
+        missing=sorted(set(NOTES)-set(notes))
+        print(f"노트 {len(notes)} · 직접 연결 {len(paths)} · 누락 {len(missing)} · 끊어진 링크 {len(broken)}")
+        for name in missing:
+            print("빠진 기본 노트",name)
+        for name,number,target in broken:
+            print(f"{name}.md {number}행 → {target}")
+        for name in isolated:
+            print("단독 노트",name)
+        if missing or broken or not paths:
+            sys.exit("구조를 확인하세요. 기존 노트는 변경하지 않았습니다.")
     elif cmd=="sources" and args[1:]==["--approved"]:
         link_sources()
     elif cmd=="find" and len(args)==2 and args[1].strip():
-        find(args[1])
+        try:
+            find(args[1])
+        except (OSError,ValueError) as exc:
+            sys.exit(str(exc))
     else:
-        sys.exit("next, list, record, interview, install, doctor, sources --approved, find 중 하나를 사용하세요.")
+        sys.exit("next, list, record, interview, auto, materials, install, connect, doctor, lint, sources --approved, find 중 하나를 사용하세요.")

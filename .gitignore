@@ -9,3 +9,5 @@ memory-approved/
 __pycache__/
 
 .sources-index
+materials.json
+.soluta-backup-*/

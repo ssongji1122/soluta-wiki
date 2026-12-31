@@ -1,0 +1,4 @@
+interface:
+  display_name: "업무 마무리 설정"
+  short_description: "AI 답변에 근거와 적용 결과, 실행 질문을 남깁니다"
+  default_prompt: "$work-footer 기존 지침을 유지하고 업무 답변의 마무리 형식을 설정해 주세요."
