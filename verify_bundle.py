@@ -15,6 +15,14 @@ def invoke(root, *args, text="", success=True):
     return result.stdout
 
 def verify():
+    readme=(BASE/"README.md").read_text(encoding="utf8")
+    skill=(BASE/"SKILL.md").read_text(encoding="utf8")
+    for heading in ("설치할 때 유지할 구조","회사 위키 구조도","구조도를 읽는 법","설치를 맡은 AI가 진행할 순서"):
+        assert heading in readme and heading in skill,heading
+    diagram=readme.split("```mermaid\n",1)[1].split("```",1)[0]
+    for label in ("Superpowers","gstack","LLM Wiki","Obsidian","GBrain","Crow","Graphify","Slack","Notion","Google Drive","대표 전용"):
+        assert label in diagram,label
+    assert "https://studiosoluta.com/company-wiki/" in readme
     for path in [".agents/skills",".claude/skills","skills"]:
         assert (BASE/path/"soluta-wiki/SKILL.md").read_bytes()==(BASE/"SKILL.md").read_bytes()
     for app in ("claude","codex"):
@@ -25,6 +33,8 @@ def verify():
         for root in (a,b):
             invoke(BASE,"init",str(root))
             assert not (root/".git").exists()
+            assert (root/"README.md").read_text(encoding="utf8")==readme
+            assert (root/"SKILL.md").read_text(encoding="utf8")==skill
             assert "가장 먼저 해결하고 싶은 일" in invoke(root,"next")
         invoke(BASE,"init",str(a),success=False)
         invoke(a,"interview",text="\n/끝\n")
@@ -38,7 +48,18 @@ def verify():
         assert "Slack-test" not in invoke(a,"list")
         invoke(a,"install")
         notes=list((a/"wiki").glob("*.md"))
-        assert len(notes)==20 and not (b/"wiki").exists()
+        modules = ["회사 프로필", "사람과 권한", "기준 문서", "데이터 지도",
+                   "반복 업무", "결정과 선택", "기회와 시험", "결과와 변경 이력"]
+        flow = ["소개", "진행 중", "결정 기록", "다음 작업에 쓸 기준", "적용 결과"]
+        fixed = ["00 시작하기", "index", "log", "자료 지도", "브랜드", "말투", "홍보 운영"]
+        assert {n.stem for n in notes} == set(modules + flow + fixed)
+        assert not (b/"wiki").exists()
+        start_note = (a/"wiki/00 시작하기.md").read_text(encoding="utf8")
+        assert " → ".join(f"[[{name}]]" for name in flow) in start_note
+        assert "00 시작하기 → " + " → ".join(flow) in readme
+        assert "[[00 시작하기]]" in (a/"wiki/index.md").read_text(encoding="utf8")
+        for name in modules:
+            assert f"[[{name}]]" in start_note and f"| {name} |" in readme
         original=(a/"START.txt").read_bytes()
         notes[0].write_bytes(original)
         invoke(a,"install")
