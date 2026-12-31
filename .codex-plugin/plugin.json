@@ -1,0 +1,13 @@
+{
+  "name": "soluta-wiki",
+  "description": "회사별 업무 상담과 위키 설치, 검색과 인계를 안내합니다.",
+  "version": "1.0.0",
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "솔루타 회사 위키",
+    "shortDescription": "업무 상담에서 회사 위키 설치와 인계까지 진행합니다."
+  },
+  "author": {
+    "name": "studio.soluta"
+  }
+}

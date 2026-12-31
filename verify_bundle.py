@@ -1,0 +1,53 @@
+"""계정 연결이나 네트워크 없이 배포 파일과 설치 상태 전환을 검사합니다."""
+import json
+from pathlib import Path
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+
+BASE = Path(__file__).resolve().parent
+
+def invoke(root, *args, text="", success=True):
+    result = subprocess.run([sys.executable, str(root/"setup.py"), *args],
+                            input=text, capture_output=True, encoding="utf8")
+    if (result.returncode == 0) != success:
+        raise RuntimeError(result.stderr)
+    return result.stdout
+
+def verify():
+    for path in [".agents/skills",".claude/skills","skills"]:
+        assert (BASE/path/"soluta-wiki/SKILL.md").read_bytes()==(BASE/"SKILL.md").read_bytes()
+    for app in ("claude","codex"):
+        spec=json.loads((BASE/("."+app+"-plugin")/"plugin.json").read_text())
+        assert (BASE/spec["skills"]/spec["name"]/"SKILL.md").is_file()
+    with TemporaryDirectory() as tmp:
+        a,b=[Path(tmp,n) for n in ("one","two")]
+        for root in (a,b):
+            invoke(BASE,"init",str(root))
+            assert not (root/".git").exists()
+            assert "가장 먼저 해결하고 싶은 일" in invoke(root,"next")
+        invoke(BASE,"init",str(a),success=False)
+        invoke(a,"interview",text="\n/끝\n")
+        assert "work " in invoke(a,"next")
+        assert "goal " in invoke(b,"next")
+        invoke(a,"record","tools","확인","담당",text="Slack Notion Google Drive Obsidian")
+        for app in ("Slack","Drive","Notion","Obsidian"):
+            assert app+"-test" in invoke(a,"list")
+            assert app+"-test" not in invoke(b,"list")
+        invoke(a,"record","tools","확인","담당",text="Obsidian")
+        assert "Slack-test" not in invoke(a,"list")
+        invoke(a,"install")
+        notes=list((a/"wiki").glob("*.md"))
+        assert len(notes)==20 and not (b/"wiki").exists()
+        original=(a/"START.txt").read_bytes()
+        notes[0].write_bytes(original)
+        invoke(a,"install")
+        assert notes[0].read_bytes()==original
+        assert not (a/".tools").exists()
+        invoke(b,"interview",text="\n"*60)
+        assert "첫 점검을 마쳤습니다" in invoke(b,"next")
+        assert not (b/".tools").exists()
+    print("설치, 회사 분리, 보류, 재개, 도구 변경, 재설치 보존을 확인했습니다.")
+
+if __name__=="__main__":
+    verify()
