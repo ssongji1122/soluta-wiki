@@ -1,0 +1,8 @@
+{
+  "name": "ax-core",
+  "version": "0.1.0",
+  "description": "회사의 AI 업무 환경을 시작하고 상태를 보고 이어 갑니다",
+  "author": {
+    "name": "studio.soluta"
+  }
+}

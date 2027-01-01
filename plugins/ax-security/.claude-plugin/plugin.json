@@ -1,0 +1,8 @@
+{
+  "name": "ax-security",
+  "version": "0.1.0",
+  "description": "데이터베이스 보안 8단계 안내, 키와 접근 규칙 점검, 키 커밋 차단",
+  "author": {
+    "name": "studio.soluta"
+  }
+}
