@@ -162,18 +162,20 @@ Google Drive 또는 OneDrive의 데스크톱 동기화 폴더를 사용합니다
 
 먼저 설치된 프로그램과 접근 권한을 확인합니다. macOS에서 Git과 Python 3.11 이상을 사용합니다. gstack과 GBrain은 Bun, Crow와 Graphify는 uv, Slack 비서는 Node.js 22.15 이상이 필요합니다. 도구가 없으면 설치 위치와 추가 비용을 먼저 확인하세요. 외부 도구는 각 프로젝트에서 지정 버전을 받습니다. 실행 파일이나 회사 자료를 공개 저장소에 올리지 않습니다.
 
-## 한글 공문서와 법령 도구
+## 한국어 업무 도구
 
-한글(HWP) 파일을 자주 주고받거나 법령과 판례를 확인하는 회사에 선택 항목으로 제안합니다. 두 도구 모두 서울 광진구청 류승인 AI 전문관이 만든 MIT 라이선스 오픈소스이며 무료입니다. 기본 설치 묶음(core)에는 넣지 않고 회사가 승인한 경우에만 설치합니다.
+한글(HWP) 파일을 자주 주고받거나, 법령과 판례를 확인하거나, 회의와 상담을 받아쓰는 회사에 선택 항목으로 제안합니다. 코닥과 법령 MCP는 서울 광진구청 류승인 AI 전문관이 만든 MIT 라이선스 오픈소스이고, 타이니 ASR은 텔레그램이 공개한 Apache 2.0 라이선스 오픈소스입니다. 모두 무료입니다. 기본 설치 묶음(core)에는 넣지 않고 회사가 승인한 경우에만 설치합니다.
 
 | 도구 | 역할 | 설치 방법 | 회사가 직접 할 일 |
 | --- | --- | --- | --- |
 | [코닥(kordoc)](https://github.com/chrisryugj/kordoc) | HWP, HWPX, PDF, 오피스 문서와 스캔 이미지를 Markdown으로 읽습니다. 병합된 표도 같은 구조로 읽고, Markdown에서 HWPX 공문서를 만들거나 양식을 채웁니다. | Claude Code는 `claude plugin marketplace add chrisryugj/kordoc` 뒤 `claude plugin install kordoc@kordoc`을 실행합니다. Claude 앱은 플러그인 디렉터리에서 kordoc을 찾습니다. Codex는 `codex plugin marketplace add chrisryugj/kordoc` 뒤 `codex plugin add kordoc@kordoc`을 실행합니다. 그 밖의 MCP 앱은 `npx -y kordoc mcp`로 등록합니다. | Node.js 20 이상을 확인합니다. 인증키는 필요 없습니다. |
 | [법령 MCP(korean-law-mcp)](https://github.com/chrisryugj/korean-law-mcp) | 법제처 국가법령정보센터의 법령, 판례, 행정규칙, 자치법규, 해석례를 조회합니다. AI 답변에 인용된 조문과 사건번호가 실제로 있는지도 확인합니다. | Claude Code는 `/plugin marketplace add chrisryugj/korean-law-mcp` 뒤 `/plugin install korean-law@korean-law-marketplace`를 실행합니다. Claude.ai 웹은 설정의 커넥터에서 커스텀 커넥터로 `https://mcp.gomdori.app/law?oc=인증키`를 추가합니다. 컴퓨터에서 직접 실행할 때는 `npx korean-law-mcp setup`을 씁니다. | 법제처 Open API(open.law.go.kr)에서 인증키(OC)를 무료로 신청합니다. 공개 서버는 키 없이도 공용 한도로 작동하고, 직접 실행에는 키가 필요합니다. |
+| [타이니 ASR(tinyasr)](https://github.com/dkaraush/tinyasr) | 회의와 상담 녹음을 휴대폰, PC, 브라우저 안에서 글로 바꾸며 녹음을 서버로 보내지 않습니다. 한국어 모델은 36.0MiB이고 문장 부호, 단어별 시간, 문단 나누기가 붙습니다. 모델을 받아 두면 인터넷 없이도 씁니다. | 먼저 [웹 데모](https://dkaraush.github.io/tinyasr/web/)로 회사 녹음 대신 시험용 녹음을 받아써 봅니다. 공식 저장소는 Rust 라이브러리(C API, WebAssembly)와 모델만 제공하므로, 회사 앱이나 업무 도구에 넣을 때는 개발 담당자가 빌드합니다. | 녹음 전에 참석자에게 녹음 사실을 알립니다. 녹음 원본과 받아쓴 글의 보관 기간을 정합니다. 다른 사람이 만든 안드로이드 앱 묶음은 공식 배포가 아니니 출처를 따로 확인합니다. |
 
 - 설치 전에 회사 자료가 어디로 가는지 설명하세요. 코닥은 문서를 컴퓨터 안에서 처리하며 `KORDOC_OFFLINE=1`로 외부 통신을 모두 막을 수 있습니다. 법령 MCP의 플러그인과 커넥터는 질문 내용을 개발자가 운영하는 공개 서버(`mcp.gomdori.app`)로 보냅니다. 고객 이름이나 계약 원문이 들어간 질문은 직접 실행으로 처리하거나 개인정보를 지운 뒤 보내세요.
 - 인증키는 담당자가 직접 발급하고 입력합니다. AI가 대신 가입하거나 키를 받지 마세요. 직접 실행할 때는 키를 환경 변수 `LAW_OC`에 두고 Git에 올리지 마세요.
-- 설치 뒤에는 실제 한글 파일 한 건과 법령 조문 하나로 시험하세요. 코닥 결과는 표와 숫자를 원본과 대조하고, 법령 MCP 결과는 조문 번호와 시행일을 법제처 원문과 대조합니다.
+- 설치 뒤에는 실제 한글 파일 한 건, 법령 조문 하나, 시험용 녹음 한 건으로 시험하세요. 코닥 결과는 표와 숫자를 원본과 대조하고, 법령 MCP 결과는 조문 번호와 시행일을 법제처 원문과 대조하고, 타이니 ASR 결과는 이름과 숫자를 녹음과 대조합니다.
+- 타이니 ASR은 2026년 12월 29일에 GPL-3.0에서 Apache 2.0으로 바뀌어 유료 앱에도 넣을 수 있습니다. 앱에 넣을 때는 Apache 2.0 고지와 학습 데이터(YODAS v3, CC BY 3.0) 출처 표기를 함께 확인하세요.
 - 예전 주소 `korean-law-mcp.fly.dev`는 2026년 11월 17일부터 법령을 조회하지 않습니다. 기존 설정이 있으면 새 주소로 바꾸세요.
 
 ## 관리자용 설치와 확인
