@@ -32,6 +32,7 @@
     "drive.py",
     "distill.py",
     "modules.py",
-    "modules.json"
+    "modules.json",
+    "slack_setup.py"
   ]
 }
