@@ -24,6 +24,9 @@ jobs:
         with:
           node-version: "22"
       - run: python verify_bundle.py
+      - run: python -X utf8 verify_slack.py
+        env:
+          PYTHONUTF8: "1"
       - run: node verify_worker.mjs
       - run: python tests/test_core.py
       - run: python tests/test_security.py

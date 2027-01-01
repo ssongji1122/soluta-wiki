@@ -6,6 +6,18 @@ last_updated: 2027-01-01
 
 # 관리자와 함께 시작하세요
 
+## 회사 폴더에서 차례로 설정하기
+
+아래 명령은 setup.py가 있는 회사 폴더에서 실행합니다. 윈도우에서는 python3 대신 py -3을 사용합니다.
+
+1. `python3 setup.py slack setup`으로 이름과 역할, 답변 대상을 하나씩 답하세요. 엔터로 미루고 같은 명령으로 이어갑니다. 역할 문구는 실행 권한을 부여하지 않습니다.
+2. 아래 앱 설치 절차에서 회사별로 만든 `Company-Wiki/company-manifest.json`을 사용하세요. 이미 설치한 앱은 기존 관리자와 권한을 대조합니다.
+3. 관리자 승인 후 `python3 setup.py slack account --approved`에 회사, 앱, 대표의 식별 번호를 차례로 입력합니다. 인증 키는 입력하지 마세요. 직원 포함을 선택한 경우에만 `python3 setup.py slack member --approved`로 한 명씩 등록합니다. 회수는 `python3 setup.py slack remove --approved`입니다.
+4. 회사 wiki 폴더 바로 아래에 있는 문서에서 공개할 문장과 파일 이름을 함께 검토합니다. `python3 setup.py slack link --group owner --note "파일명.md" --line 행번호 --approved`에서 파일명과 행번호를 바꾸고 질문을 입력하세요. owner는 대표 전용이고 staff는 등록한 직원과 대표가 함께 봅니다. 문서가 바뀌면 답변을 멈춥니다. `python3 setup.py slack withdraw --group owner --approved`에 같은 질문을 입력해 철회한 뒤 새 문장을 승인하세요. 직원용은 staff로 바꿉니다.
+5. `python3 setup.py slack status`와 `node Company-Wiki/assistant.mjs check`로 확인하고 아래 실행 절차를 따르세요. 개인 메시지에서 ‘역할’과 등록한 질문으로 확인합니다. 실제 발송과 계정별 시험 결과는 각각 기록하세요.
+
+## 기존 비서와 수동 설정
+
 이 폴더는 회사 한 곳의 비서입니다. 공유 위키와 분리한 관리자 전용 컴퓨터에서 이 폴더를 여세요. 팀원이 access.json이나 프로그램을 바꿀 수 없게 관리하세요. 이미 쓰는 비서가 있다면 먼저 연결 범위와 관리자를 확인하세요.
 
 ## AI에게 보낼 요청
@@ -15,7 +27,7 @@ last_updated: 2027-01-01
 ## 준비
 
 1. 관리자 컴퓨터에 Node.js 22.15 이상이 있는지 node --version으로 확인합니다. 없으면 [공식 설치 페이지](https://nodejs.org/en/download)에서 장기 지원 버전을 설치합니다.
-2. [Slack 앱 관리](https://api.slack.com/apps)에서 Create New App → From a manifest → 회사 워크스페이스를 선택합니다. manifest.json을 붙이고 이름을 정합니다. 공개 채널을 읽는 권한은 요청하지 않습니다.
+2. [Slack 앱 관리](https://api.slack.com/apps)에서 Create New App → From a manifest → 회사 워크스페이스를 선택합니다. 회사별 설정 파일 또는 수동 설정용 manifest.json을 붙이고 이름을 정합니다. 공개 채널을 읽는 권한은 요청하지 않습니다.
 3. 관리자와 함께 DM 읽기, 답변 쓰기, 사용자 정보 확인 권한을 검토하고 Install to Workspace를 승인합니다. 앱 ID는 Basic Information, 워크스페이스 ID는 웹 주소의 /client/ 다음 T로 시작하는 값입니다. 직원 ID는 각 프로필의 더 보기에서 복사합니다.
 4. Socket Mode를 확인합니다. Basic Information의 App-Level Tokens에서 connections:write만 허용한 앱 토큰을 만듭니다. OAuth & Permissions의 봇 토큰과 함께 운영 장비의 비밀 저장소에 보관합니다. 실행하는 프로세스에만 SLACK_APP_TOKEN과 SLACK_BOT_TOKEN으로 주입하세요. 채팅, 저장소, 명단, 공유 폴더에는 넣지 마세요. 권한이 부족하면 관리자에게 요청하고 여기서 멈춥니다.
 

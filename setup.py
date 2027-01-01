@@ -11,6 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 import guided  # noqa: E402
+import slack_setup
 
 BASE = Path.cwd()
 os.chdir(ROOT)
@@ -96,6 +97,8 @@ def steps():
         if key == "account":
             for name, words in {"Drive":("drive","드라이브"), "OneDrive":("onedrive","원드라이브","one drive","원 드라이브"), "Notion":("notion","노션"), "Obsidian":("obsidian","옵시디언"), "Slack":("slack","슬랙")}.items():
                 if any(w in (google_text if name=="Drive" else chosen) for w in words):
+                    if name=="Slack":
+                        items.update(slack_setup.QUESTIONS)
                     for suffix, label in (("install","기존 설치와 실행"),("account","회사 계정 연결"),("scope","최소 읽기 권한"),("test","실제 동작과 연결 해제")):
                         items[name+"-"+suffix] = name+" · "+label+"을 확인하세요."
         items[key] = question
@@ -193,6 +196,12 @@ def record(key,status,owner,note=None,display=True):
         sys.exit("항목 번호 또는 상태를 확인하세요.")
     if note is None:
         note=guided.read_input()
+    if key in slack_setup.QUESTIONS and status=="확인" and note:
+        try:
+            note=slack_setup.validate(key,note)
+        except ValueError as exc:
+            print(str(exc))
+            status,note="대기","입력을 다시 확인하세요."
     if key in INSTALLS and status=="확인":
         if key=="install":
             if any(not (ROOT/"wiki"/(n+".md")).is_file() for n in NOTES):
@@ -213,6 +222,8 @@ def record(key,status,owner,note=None,display=True):
                 r["status"]="재확인"
     state[key]=dict(status=status,owner=owner,note=note,time=datetime.datetime.now().astimezone().isoformat(timespec="seconds"))
     save()
+    if key in slack_setup.QUESTIONS and slack_setup.profile(state):
+        slack_setup.prepare(state)
     if display:
         show()
 
@@ -334,7 +345,7 @@ def interview(quick=False):
         if key in INSTALLS:
             print("승인하면 설치합니다. 이 회사 폴더만 사용합니다. 기본 노트 외에는 외부 다운로드가 필요합니다.")
             print("대표 전용 도구는 ‘대표 승인’, 그 외는 ‘설치’라고 입력하세요.")
-        elif key not in QUESTIONS:
+        elif key not in QUESTIONS and key not in slack_setup.QUESTIONS:
             print("확인했으면 ‘확인’ 뒤에 근거를 적고, 미확인은 엔터로 넘기세요.")
         try:
             answer=input("> ").strip()
@@ -398,7 +409,7 @@ def interview(quick=False):
                 print(str(exc)[:180])
                 note="자료 지도와 승인한 사본 재확인"
         elif answer and not answer.startswith("보류"):
-            if key in QUESTIONS:
+            if key in QUESTIONS or key in slack_setup.QUESTIONS:
                 status="확인"
             elif answer.startswith("확인 ") and answer[3:].strip():
                 status="확인"
@@ -512,7 +523,7 @@ if __name__=="__main__":
         if target.exists() and (not target.is_dir() or any(target.iterdir())):
             sys.exit("기존 자료를 보존합니다. 빈 폴더를 선택하세요.")
         target.mkdir(mode=0o700,parents=True,exist_ok=True)
-        paths=["README.md","AGENTS.md","CLAUDE.md","START.txt","GUIDE.txt","setup.py","engines.py","relations.py","guided.py","drive.py","distill.py","modules.py","modules.json","SKILL.md",
+        paths=["slack_setup.py","README.md","AGENTS.md","CLAUDE.md","START.txt","GUIDE.txt","setup.py","engines.py","relations.py","guided.py","drive.py","distill.py","modules.py","modules.json","SKILL.md",
                ".agents/skills/soluta-wiki/SKILL.md",".claude/skills/soluta-wiki/SKILL.md"]
         paths += ["skills/"+name+"/SKILL.md" for name in guided.EXTRA_SKILLS]
         paths+=["Company-Wiki/"+n for n in ("START.md","COURSE.md","assistant.mjs","worker.mjs","drive.mjs","mac.mjs","manifest.json")]
@@ -536,6 +547,17 @@ if __name__=="__main__":
         print("회사 전용 폴더를 준비했습니다. 그 폴더에서 이어가세요.")
     elif cmd in ("install","record","interview","sources","auto","connect","materials","lint","drive") and ((ROOT/".git").exists() or not (ROOT/"SCOPE.md").is_file() or (ROOT/"SCOPE.md").is_symlink()):
         sys.exit("init으로 준비한 회사 전용 폴더에서 진행하세요.")
+    elif cmd=="slack":
+        guided.company()
+        try:
+            if "assistant-name" not in steps() and args[1:]==["setup"]:
+                if "channel" not in state or state["channel"]["status"]!="확인":
+                    record("channel","확인","관리자","Slack",False)
+                else:
+                    record("channel","확인","관리자",state["channel"]["note"]+" · Slack",False)
+            slack_setup.run(args[1:],state,record)
+        except (ValueError,OSError,KeyError) as exc:
+            sys.exit(str(exc))
     elif cmd=="auto":
         import argparse
         parser=argparse.ArgumentParser()

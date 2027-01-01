@@ -1,7 +1,8 @@
+import {createHash} from 'node:crypto';
 import {current} from './drive.mjs'
 import { readFile, lstat, realpath } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
 const root = fileURLToPath(new URL('.',import.meta.url));
@@ -25,6 +26,13 @@ export async function policy(base=root) {
        member.groups.some(k=>!namePattern.test(k)))throw Error('직원 ID와 자료 그룹을 확인하세요. 중복 등록은 허용하지 않습니다.');
     ids.add(member.id);
   }
+  if(config.assistant){
+    const state=await jsonFile(resolve(base,'..','progress.json'));
+    const value=k=>state[k]?.status==='확인'?state[k].note:null;
+    if(value('assistant-name')!==config.assistant.name||value('assistant-role')!==config.assistant.role||
+       value('assistant-access')!==(config.assistant.employees?'직원 포함':'대표')||!ids.has(config.owner))
+      throw Error('변경된 비서 설정을 관리자와 확인하세요.');
+  }
   return config;
 }
 
@@ -32,6 +40,7 @@ export function grants(config, user){
   if(!user || user.team_id!==config.team || user.deleted!==false || user.is_bot!==false ||
      user.is_restricted!==false || user.is_ultra_restricted!==false || user.is_stranger ||
      user.is_app_user || user.enterprise_user?.enterprise_is_restricted)return [];
+  if(config.assistant&&config.assistant.employees!==true&&user.id!==config.owner)return [];
   return config.members.find(m=>m.id===user.id)?.groups??[];
 }
 
@@ -41,6 +50,21 @@ function terms(text){
     .match(/[a-z0-9가-힣]+/g)?.map(t=>t.replace(/(에서|에는|은|는|을|를|이|가|의|에|과|와|로|랑)$/,''))
     .filter(t=>t.length>1&&!['우리','어떤','뭐야','했지','알려줘','알려','주세요'].includes(t))??[])];
 }
+async function approvedLine(base,doc){
+  if(!Object.hasOwn(doc,"wikiNote"))return current(doc);
+  try{
+    if(typeof doc.wikiNote!=="string"||!doc.wikiNote.endsWith(".md")||/[\\/:]/.test(doc.wikiNote))return null;
+    const file=resolve(base,"..","wiki",doc.wikiNote);
+    if(await realpath(file)!==file)return null;
+    const info=await lstat(file);
+    if(!info.isFile()||info.nlink!==1||info.size>1048576)return null;
+    const bytes=await readFile(file);
+    if(createHash("sha256").update(bytes).digest("hex")!==doc.wikiDigest)return null;
+    const line=bytes.toString("utf8").split(/\r?\n/)[doc.wikiLine-1]?.trim();
+    return line===doc.answer?doc:null;
+  }catch{return null}
+}
+
 async function loadGroup(base,team,group){
   const parent=join(base,'approved');
   const missing=e=>{if(e.code==='ENOENT')return null;throw e};
@@ -52,11 +76,16 @@ async function loadGroup(base,team,group){
   for(const doc of data.records){
     if(![doc.question,doc.answer,doc.source].every(v=>typeof v==='string'&&v.trim()&&v.length<1800))throw Error('질문, 답변, 출처를 확인하세요.');
   }
-  return (await Promise.all(data.records.filter(d=>d.approved===true&&d.status==='active').map(current))).filter(Boolean);
+  return (await Promise.all(data.records.filter(d=>d.approved===true&&d.status==='active').map(doc=>approvedLine(base,doc)))).filter(Boolean);
 }
 
 export async function lookup(base,config,user,query){
   const groups=grants(config,user);
+  if(groups.length && config.assistant && ["도움말","역할"].includes(query.trim())){
+    const fresh=await policy(base);
+    if(fresh.team!==config.team||fresh.app!==config.app||!grants(fresh,user).length||!fresh.assistant)return denied;
+    return fresh.assistant.name+" · "+fresh.assistant.role+"\n허용된 위키 답변과 출처만 안내합니다.";
+  }
   const keys=terms(query.replace(/\s+\*다음을 사용하여 보냄\*\s+<@[A-Z0-9]+(?:\|ChatGPT)?>\s*$/u,''));
   if(!groups.length||!keys.length)return denied;
   const candidates=[];
@@ -156,10 +185,13 @@ if(process.argv[1]&&await realpath(process.argv[1]).catch(()=>'')===await realpa
       if(ready)console.log(ready.text);
       const groups=new Set(config.members.flatMap(m=>m.groups));
       if(!groups.size)throw Error('직원과 자료를 먼저 지정하세요.');
+      let count=0;
       for(const group of groups){
         const rows=await loadGroup(root,config.team,group);
-        if(!rows.length&&!ready?.groups.includes(group))throw Error('승인된 답변이 없는 그룹입니다.');
+        count+=rows.length;
+        if(!config.assistant&&!rows.length&&!ready?.groups.includes(group))throw Error('승인된 답변이 없는 그룹입니다.');
       }
+      if(!count&&!ready)throw Error('승인된 답변이 없습니다.');
       console.log('로컬 설정 확인 완료. 직원 '+config.members.length+'명, 그룹 '+groups.size+'개. Slack 실계정 시험은 별도입니다.');
     }
   }catch(error){console.error(error.message);process.exitCode=1}
