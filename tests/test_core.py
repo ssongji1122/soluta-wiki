@@ -105,6 +105,54 @@ class Core(unittest.TestCase):
         self.assertNotEqual(self.tool("keep", str(old), "--notes", "../회사", cwd=folder).returncode, 0)
         self.assertNotEqual(self.tool("keep", str(old)).returncode, 0)
 
+    def test_keep_preserves_notes_and_tools(self):
+        old, folder = self.base / "기존", self.base / "회사"
+        (old / "wiki").mkdir(parents=True)
+        self.assertEqual(self.tool("init", folder).returncode, 0)
+        def keep(*args):
+            result = self.tool("keep", old, *args, cwd=folder)
+            self.assertEqual(result.returncode, 0, result.stderr)
+        keep("--notes", "wiki", "--tools", "Slack")
+        keep("--tools", "Google Drive", "Slack")
+        path = folder / ".ax/existing.json"
+        data = json.loads(path.read_text(encoding="utf8"))
+        self.assertEqual(data["notes"], ["wiki"])
+        self.assertEqual(data["tools"], ["Slack", "Google Drive"])
+        keep("--notes", "wiki")
+        self.assertEqual(json.loads(path.read_text(encoding="utf8")), data)
+        self.assertNotEqual(self.tool("keep", self.base, "--tools", "Slack", cwd=folder).returncode, 0)
+        self.assertEqual(json.loads(path.read_text(encoding="utf8")), data)
+
+    def test_install_respects_existing_notes(self):
+        old, folder = self.base / "기존", self.base / "회사"
+        (old / "wiki").mkdir(parents=True)
+        self.assertEqual(self.tool("init", folder).returncode, 0)
+        self.assertEqual(self.tool("keep", old, "--notes", "wiki", cwd=folder).returncode, 0)
+        def setup(*args):
+            return subprocess.run([sys.executable, "setup.py", *args], cwd=folder,
+                                  capture_output=True, encoding="utf8")
+        direct = setup("install")
+        self.assertNotEqual(direct.returncode, 0)
+        self.assertIn("기존 위키", direct.stderr)
+        for options in (("--approved", "install"), ("--retry",)):
+            result = setup("auto", *options)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            state = json.loads((folder / "progress.json").read_text(encoding="utf8"))
+            self.assertEqual(state["install"]["status"], "보류")
+            self.assertIn("기존 위키", state["install"]["note"])
+            self.assertFalse((folder / "wiki").exists())
+        path = folder / ".ax/existing.json"
+        path.write_text("{", encoding="utf8")
+        self.assertNotEqual(setup("install").returncode, 0)
+        self.assertFalse((folder / "wiki").exists())
+
+    def test_tools_only_allow_install(self):
+        folder = self.base / "회사"
+        self.assertEqual(self.tool("init", folder).returncode, 0)
+        self.assertEqual(self.tool("keep", self.base, "--tools", "Slack", cwd=folder).returncode, 0)
+        subprocess.run([sys.executable, "setup.py", "install"], cwd=folder, check=True)
+        self.assertEqual(len(list((folder / "wiki").glob("*.md"))), 20)
+
     def test_survey(self):
         data = self.base / "공유 자료"
         (data / "옛날").mkdir(parents=True)

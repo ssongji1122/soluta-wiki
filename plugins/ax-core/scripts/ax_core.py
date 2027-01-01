@@ -219,7 +219,9 @@ def existing(folder):
         data = json.loads(path.read_text(encoding="utf8")) if path.is_file() else {}
         if not data:
             return path, {}
-        if isinstance(data["folder"], str) and all(isinstance(x, str) for k in ("notes", "tools") for x in data[k]):
+        if (isinstance(data["folder"], str) and
+                all(isinstance(data[k], list) and all(isinstance(x, str) for x in data[k])
+                    for k in ("notes", "tools"))):
             return path, data
     except (ValueError, KeyError, TypeError):
         pass
@@ -240,11 +242,16 @@ def command_keep(args):
     folder, source = Path.cwd(), Path(args.folder).expanduser().resolve()
     if not company(folder):
         raise SystemExit("회사 폴더에서 실행하세요.")
+    path, previous = existing(folder)
+    if previous.get("notes") and Path(previous["folder"]) != source:
+        raise SystemExit("기존 위키 위치를 유지했습니다. 등록된 업무 폴더에서 도구를 추가하세요.")
     for name in args.notes:
         place = (source / name).resolve()
         if not place.is_dir() or (place != source and source not in place.parents):
             raise SystemExit(f"기존 폴더 안에서 노트 폴더를 찾지 못했습니다. {name}")
-    write(existing(folder)[0], {"folder": str(source), "notes": args.notes, "tools": args.tools})
+    notes = list(dict.fromkeys([*previous.get("notes", []), *args.notes]))
+    tools = list(dict.fromkeys([*previous.get("tools", []), *args.tools]))
+    write(path, {**previous, "folder": str(source), "notes": notes, "tools": tools})
     print("기존 구성을 그대로 쓰도록 기록했습니다. 원래 파일은 바꾸지 않았습니다.")
     return 0
 
