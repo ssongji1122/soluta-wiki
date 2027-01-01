@@ -28,5 +28,6 @@ jobs:
         env:
           PYTHONUTF8: "1"
       - run: node verify_worker.mjs
+      - run: node --test tests/decisions.test.mjs
       - run: python tests/test_core.py
       - run: python tests/test_security.py
