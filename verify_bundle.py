@@ -293,4 +293,6 @@ def verify():
     print("설치, 회사 분리, 보류, 재개, 도구 변경, 재설치 보존을 확인했습니다.")
 
 if __name__=="__main__":
+    for stream in (sys.stdout,sys.stderr):
+        stream.reconfigure(encoding="utf-8")
     verify()
