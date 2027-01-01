@@ -9,7 +9,7 @@ from pathlib import Path
 
 SOURCE = Path(__file__).resolve().parent
 sys.path.insert(0, str(SOURCE))
-import guided
+import guided  # noqa: E402
 TARGET = Path.cwd().resolve()
 
 
