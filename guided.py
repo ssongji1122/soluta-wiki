@@ -2,21 +2,86 @@
 import hashlib
 import json
 import os
+import platform
 import plistlib
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
+WINDOWS = sys.platform == "win32"
+PYTHON = "py -3" if WINDOWS else "python3"
 APPS = {"Obsidian": "obsidian", "Notion": "notion", "Slack": "slack", "Drive": "google-drive", "OneDrive":"onedrive"}
 CORE = ("install", "superpowers", "gstack", "gbrain")
 TOOLS = (*CORE, "crow", "graphify")
 EXTRA_SKILLS = ("soluta-llm-wiki", "soluta-crow", "soluta-graphify", "work-footer")
 TASKS = ("source", "access", "read", "map", "workflow", "memory", "find", "decision", "publish", "deny", "change", "result", "handover")
 PENDING = ROOT / "materials.json"
+# 윈도우에서는 승인 뒤에도 앱을 일괄 설치하지 않고 이 이름으로 설치 명령을 안내합니다.
+WINGET = {"Obsidian":"Obsidian.Obsidian", "Notion":"Notion.Notion", "Slack":"SlackTechnologies.Slack",
+          "Drive":"Google.GoogleDrive", "OneDrive":"Microsoft.OneDrive"}
+WINDOWS_APPS = {
+    "Obsidian": (("LOCALAPPDATA","Programs/Obsidian/Obsidian.exe"),("LOCALAPPDATA","Obsidian/Obsidian.exe"),
+                 ("PROGRAMFILES","Obsidian/Obsidian.exe")),
+    "Notion": (("LOCALAPPDATA","Programs/Notion/Notion.exe"),("PROGRAMFILES","Notion/Notion.exe")),
+    "Slack": (("LOCALAPPDATA","slack/slack.exe"),("PROGRAMFILES","Slack/slack.exe"),
+              ("LOCALAPPDATA","Microsoft/WindowsApps/slack.exe")),
+    "Drive": (("PROGRAMFILES","Google/Drive File Stream/*/GoogleDriveFS.exe"),),
+    "OneDrive": (("LOCALAPPDATA","Microsoft/OneDrive/OneDrive.exe"),("PROGRAMFILES","Microsoft OneDrive/OneDrive.exe")),
+}
+
+
+def console():
+    """윈도우의 기본 문자 집합과 관계없이 한글 입력과 출력을 UTF-8로 맞춥니다."""
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
+        if (stream is not None and hasattr(stream,"reconfigure")
+                and (stream.encoding or "").lower().replace("-","")!="utf8"):
+            stream.reconfigure(encoding="utf-8")
+
+
+def read_input():
+    """표준 입력을 읽습니다. 윈도우 셸에서 한글이 사라진 입력은 기록하지 않습니다."""
+    data=sys.stdin.buffer.read()
+    try:
+        text=data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        if not WINDOWS:
+            raise
+        text=data.decode("cp949")
+    text=text.strip()
+    if WINDOWS and "??" in text and text.isascii():
+        sys.exit("한글이 물음표로 바뀌어 기록하지 않았습니다. PowerShell에서 "
+                 "$OutputEncoding=[Text.UTF8Encoding]::new() 를 먼저 실행한 뒤 다시 전달하세요.")
+    return text
+
+
+def replace(source, target):
+    """동기화나 백신이 파일을 잠시 잡고 있으면 짧게 기다린 뒤 교체합니다."""
+    for wait in (0.1,0.3,1,None):
+        try:
+            Path(source).replace(target)
+            return
+        except PermissionError:
+            if not WINDOWS or wait is None:
+                raise
+            time.sleep(wait)
+
+
+def write_text(path, text):
+    path=Path(path)
+    if path.is_symlink():
+        raise ValueError("연결된 파일은 변경하지 않습니다.")
+    with tempfile.NamedTemporaryFile("w", dir=path.parent, delete=False, encoding="utf8") as out:
+        out.write(text)
+    try:
+        replace(out.name,path)
+    except OSError:
+        Path(out.name).unlink(missing_ok=True)
+        raise
 
 
 def company():
@@ -32,9 +97,7 @@ def write_json(path, value):
     if path.is_symlink():
         raise ValueError("연결된 파일은 변경하지 않습니다.")
     path.parent.mkdir(mode=0o700, exist_ok=True, parents=True)
-    with tempfile.NamedTemporaryFile("w", dir=path.parent, delete=False, encoding="utf8") as out:
-        json.dump(value, out, ensure_ascii=False, indent=2)
-    Path(out.name).replace(path)
+    write_text(path, json.dumps(value, ensure_ascii=False, indent=2))
 
 
 def receipt():
@@ -62,6 +125,16 @@ def allowed():
     return set(data["tools"])
 
 
+def expired():
+    """설치 코드가 바뀌어 다시 승인받아야 하는 이전 범위입니다. 권한으로 사용하지 않습니다."""
+    company()
+    path=receipt()
+    if not path.is_file() or path.is_symlink():
+        return []
+    data=json.loads(path.read_text(encoding="utf8"))
+    return sorted(data.get("tools",[])) if data.get("version")!=revision() else []
+
+
 def grant(names, owner=False):
     company()
     tokens={x.strip().lower() for x in names.split(",")}
@@ -80,7 +153,20 @@ def revoke():
     write_json(receipt(), {"version":revision(),"tools":[],"time":timestamp()})
 
 
+def windows_app(name):
+    for variable,pattern in WINDOWS_APPS.get(name,()):
+        base=os.environ.get(variable)
+        if not base:
+            continue
+        found=sorted(Path(base).glob(pattern))
+        if found:
+            return f"{name} 실행 파일 확인 · 로그인과 동작은 별도 검증"
+    return None
+
+
 def app_present(name):
+    if WINDOWS:
+        return windows_app(name)
     for folder in (Path("/Applications"), Path.home()/"Applications"):
         bundle=folder/(("Google Drive" if name=="Drive" else name)+".app")/"Contents"
         if not (bundle/"Info.plist").is_file():
@@ -97,6 +183,8 @@ def app_install(name):
     proof=app_present(name)
     if proof:
         return proof
+    if WINDOWS:
+        raise ValueError(f"{name} 앱이 없습니다. 담당자가 winget install --id {WINGET[name]} -e --source winget 을 실행하거나 공식 사이트에서 설치한 뒤 다시 확인하세요.")
     if sys.platform!="darwin" or not shutil.which("brew"):
         raise ValueError("지원하는 설치 관리자가 없습니다. 공식 앱 설치를 확인하세요.")
     if name in ("Drive","OneDrive"):
@@ -116,6 +204,8 @@ def dependencies(name):
     engines.local(engines.HOME).mkdir(mode=0o700,parents=True,exist_ok=True)
     if name in engines.PINS and not shutil.which("git"):
         raise ValueError("Git이 필요합니다. 운영체제의 개발 도구를 먼저 준비하세요.")
+    if name=="gstack":
+        engines.bash()
     program={"gstack":"bun","gbrain":"bun","crow":"uv","graphify":"uv"}.get(name)
     if not program:
         return
@@ -123,23 +213,28 @@ def dependencies(name):
         print(f"필수 실행 도구 {program}을 회사 폴더에 준비합니다.",flush=True)
         runtime.mkdir(mode=0o700,exist_ok=True)
         if program=="bun":
-            import platform
-            arch={"arm64":"aarch64","aarch64":"aarch64","x86_64":"x64"}.get(platform.machine())
-            if not arch or sys.platform not in ("darwin","linux") or not shutil.which("npm"):
+            arch={"arm64":"aarch64","aarch64":"aarch64","x86_64":"x64","amd64":"x64"}.get(platform.machine().lower())
+            system="windows" if WINDOWS else sys.platform
+            if WINDOWS and arch!="x64":
+                raise ValueError("이 윈도우 기기에 맞는 Bun 배포본이 없습니다. 담당자가 Bun을 직접 준비하세요.")
+            if not arch or system not in ("darwin","linux","windows") or not shutil.which("npm"):
                 raise ValueError("Bun을 설치하려면 해당 플랫폼의 npm이 필요합니다.")
-            package=f"@oven/bun-{sys.platform}-{arch}"
+            package=f"@oven/bun-{system}-{arch}"
             engines.run(runtime,"npm","install","--ignore-scripts","--no-audit","--no-fund",
                         "--no-save","--prefix",str(runtime),package+"@1.3.11")
-            binary=runtime/"node_modules"/package/"bin/bun"
+            binary=runtime/"node_modules"/package/"bin"/("bun.exe" if WINDOWS else "bun")
             dest=runtime/"bin"
             dest.mkdir(exist_ok=True)
-            if binary.is_file() and not (dest/"bun").exists():
-                (dest/"bun").symlink_to(binary)
+            if binary.is_file() and not (dest/binary.name).exists():
+                if WINDOWS:
+                    shutil.copy2(binary,dest/binary.name)
+                else:
+                    (dest/binary.name).symlink_to(binary)
         else:
             venv=runtime/"python"
-            if not (venv/"bin/python").exists():
+            if not engines.venv_python(venv).exists():
                 engines.run(runtime,sys.executable,"-m","venv",str(venv))
-            engines.run(runtime,str(venv/"bin/python"),"-m","pip","install","--only-binary=:all:","uv==0.10.6")
+            engines.run(runtime,str(engines.venv_python(venv)),"-m","pip","install","--only-binary=:all:","uv==0.10.6")
     engines.run(runtime if runtime.exists() else ROOT,program,"--version",capture=True)
 
 
@@ -157,8 +252,8 @@ def material(action, fields, state, label=None):
     if action=="add":
         if len(fields)<2 or any(k not in TASKS for k in fields[1:]):
             raise ValueError("담당 역할과 다시 확인할 업무 항목 ID가 필요합니다.")
-        label=(sys.stdin.readline() if label is None else label).strip()
-        if not label or len(label)>140:
+        label=(read_input() if label is None else label).strip()
+        if not label or len(label)>140 or "\n" in label:
             raise ValueError("민감한 정보를 제외한 자료 구분을 140자 이내로 적으세요.")
         key=next((k for k,x in items.items() if x["name"]==label and x["status"]!="완료"),None)
         key=key or f"M{len(items)+1:03d}"
