@@ -18,6 +18,8 @@ def invoke(root, *args, text="", success=True):
     return result.stdout
 
 RELEASED = "7bbc3ac411ad93e76b986cf0eac4c72aa5b76513"
+# main에 공개했던 나머지 버전입니다. 새로 공개할 때마다 추가합니다.
+OLDER = ("e738db211c3d75bb5158e160d1db859d1df0b20f","95c3bb8d65729bba9f96fab91629a1fdb4941915","10a28c95e4e094de4f79646f5c237c59878be4b6","7447de69deba68b7d4e9d4bbf20ef20a2514ec50","932617ef20f401fafdb418344a0a084a2dd9ad32")
 
 
 def verify_update(tmp):
@@ -49,6 +51,19 @@ def verify_update(tmp):
         assert "미설정" in invoke(root,"doctor")
         invoke(root,"auto","--approved","install")
         assert "이전 승인이 끝났습니다" not in invoke(root,"doctor")
+    for version in OLDER:
+        source,root=Path(tmp,"source-"+version[:7]),Path(tmp,"회사 "+version[:7])
+        archive=subprocess.run(["git","archive",version],cwd=BASE,capture_output=True,check=True)
+        with tarfile.open(fileobj=io.BytesIO(archive.stdout)) as files:
+            files.extractall(source,filter="data")
+        # 첫 버전은 윈도우 한글 출력이 UTF-8이 아니어서 UTF-8 모드로 실행합니다.
+        subprocess.run([sys.executable,"-X","utf8","setup.py","init",str(root)],cwd=source,check=True,capture_output=True)
+        (root/"progress.json").write_bytes(b"{}")
+        result=update(root)
+        assert result.returncode==0,(version,result.stderr)
+        assert (root/"setup.py").read_bytes()==(BASE/"setup.py").read_bytes()
+        assert (root/"progress.json").read_bytes()==b"{}"
+        invoke(root,"doctor")
     edited=root/"guided.py"
     edited.write_bytes(edited.read_bytes()+b"# edited\n")
     assert update(root).returncode!=0 and edited.read_bytes().endswith(b"# edited\n")

@@ -20,8 +20,8 @@ def ask(prompt):
         raise SystemExit(0)
 
 
-# 1.1.0에서 추가되어 그 이전 설치본에는 없을 수 있는 파일입니다.
-ADDED = {"guided.py","drive.py","distill.py",*((Path(host)/"skills"/name/"SKILL.md").as_posix()
+# 나중에 추가되어 이전 설치본에는 없을 수 있는 파일입니다.
+ADDED = {"guided.py","drive.py","distill.py","engines.py","relations.py",*((Path(host)/"skills"/name/"SKILL.md").as_posix()
          for host in ("",".agents",".claude") for name in guided.EXTRA_SKILLS)}
 
 
