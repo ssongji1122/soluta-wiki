@@ -21,7 +21,7 @@ def ask(prompt):
 
 
 # 나중에 추가되어 이전 설치본에는 없을 수 있는 파일입니다.
-ADDED = {"guided.py","drive.py","distill.py","modules.py","modules.json","engines.py","relations.py",*((Path(host)/"skills"/name/"SKILL.md").as_posix()
+ADDED = {"Company-Wiki/worker.mjs","guided.py","drive.py","distill.py","modules.py","modules.json","engines.py","relations.py",*((Path(host)/"skills"/name/"SKILL.md").as_posix()
          for host in ("",".agents",".claude") for name in guided.EXTRA_SKILLS)}
 
 
@@ -34,7 +34,7 @@ def update():
     previous=json.loads((SOURCE/"previous.json").read_text(encoding="utf8"))
     if not (TARGET/"SCOPE.md").is_file() or (TARGET/"SCOPE.md").is_symlink():
         sys.exit("기존 회사 폴더를 확인하세요.")
-    files={key:SOURCE/key for key in [*previous,"guided.py","drive.py","distill.py","modules.py","modules.json"]}
+    files={key:SOURCE/key for key in [*previous,"Company-Wiki/worker.mjs","guided.py","drive.py","distill.py","modules.py","modules.json"]}
     for name in guided.EXTRA_SKILLS:
         for host in ("",".agents",".claude"):
             files[(Path(host)/"skills"/name/"SKILL.md").as_posix()]=SOURCE/"skills"/name/"SKILL.md"

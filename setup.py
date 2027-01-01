@@ -515,7 +515,7 @@ if __name__=="__main__":
         paths=["README.md","AGENTS.md","CLAUDE.md","START.txt","GUIDE.txt","setup.py","engines.py","relations.py","guided.py","drive.py","distill.py","modules.py","modules.json","SKILL.md",
                ".agents/skills/soluta-wiki/SKILL.md",".claude/skills/soluta-wiki/SKILL.md"]
         paths += ["skills/"+name+"/SKILL.md" for name in guided.EXTRA_SKILLS]
-        paths+=["Company-Wiki/"+n for n in ("START.md","COURSE.md","assistant.mjs","drive.mjs","mac.mjs","manifest.json")]
+        paths+=["Company-Wiki/"+n for n in ("START.md","COURSE.md","assistant.mjs","worker.mjs","drive.mjs","mac.mjs","manifest.json")]
         for name in paths:
             src=ROOT/name
             if src.resolve()!=src or not src.is_file():
