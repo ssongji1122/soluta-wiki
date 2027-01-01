@@ -73,7 +73,8 @@ def env(brain_home=None):
                      "ProgramFiles(x86)","ProgramW6432","NUMBER_OF_PROCESSORS","PROCESSOR_ARCHITECTURE","OS"):
             if os.environ.get(name):
                 system[name]=os.environ[name]
-        system.update(USERPROFILE=str(HOME),APPDATA=str(HOME/"AppData/Roaming"),LOCALAPPDATA=str(HOME/"AppData/Local"))
+        # 배치 파일이 다시 부르는 프로그램도 현재 폴더에서 찾지 않게 합니다.
+        system.update(NoDefaultCurrentDirectoryInExePath="1",USERPROFILE=str(HOME),APPDATA=str(HOME/"AppData/Roaming"),LOCALAPPDATA=str(HOME/"AppData/Local"))
     return dict(system, PATH=path, HOME=str(HOME), LANG="en_US.UTF-8",
                 LC_ALL="en_US.UTF-8", GBRAIN_HOME=str(brain_home or HOME), GBRAIN_NO_BANNER="1",
                 GIT_TERMINAL_PROMPT="0", CI="1", GSTACK_SKIP_COREUTILS="1",
@@ -99,11 +100,26 @@ def setup_log():
             _install_log=None
 
 
+def program(name, path):
+    """PATH에 적힌 절대 경로에서만 찾습니다. 윈도우가 먼저 보는 현재 폴더의 파일은 쓰지 않습니다."""
+    endings=[""]
+    if guided.WINDOWS:
+        known=[x.lower() for x in os.environ.get("PATHEXT",".COM;.EXE;.BAT;.CMD").split(";") if x]
+        endings=[""] if Path(name).suffix.lower() in known else known
+    for folder in path.split(os.pathsep):
+        if folder and Path(folder).is_absolute():
+            for ending in endings:
+                found=Path(folder)/(str(name)+ending)
+                if found.is_file() and os.access(found,os.X_OK):
+                    return str(found)
+    return None
+
+
 def run(folder, *args, data=None, capture=False, brain_home=None):
     values = env(brain_home)
     if guided.WINDOWS:
         # 윈도우는 npm.cmd 같은 실행 파일을 전달한 PATH에서 찾지 않으므로 경로를 먼저 확정합니다.
-        found=shutil.which(args[0],path=values["PATH"])
+        found=program(args[0],values["PATH"])
         if not found:
             raise ValueError(f"{Path(args[0]).name} 실행 파일을 찾지 못했습니다.")
         args=(found,*args[1:])

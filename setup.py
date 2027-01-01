@@ -246,6 +246,12 @@ def advance(retry=False, apps_only=False, verify_existing=False):
         if previous.get("status")!=status or previous.get("note")!=note:
             record(key,status,"설치 도구",note,False)
         print(key,status,note,flush=True)
+    if (retry or verify_existing) and "modules" in allowed and not apps_only:
+        import modules
+        try:
+            modules.sync()
+        except (OSError,ValueError) as exc:
+            print("모듈 보류",str(exc)[:180],flush=True)
 
 
 def refresh_apps():
@@ -480,7 +486,7 @@ if __name__=="__main__":
         if target.exists() and (not target.is_dir() or any(target.iterdir())):
             sys.exit("기존 자료를 보존합니다. 빈 폴더를 선택하세요.")
         target.mkdir(mode=0o700,parents=True,exist_ok=True)
-        paths=["README.md","AGENTS.md","CLAUDE.md","START.txt","GUIDE.txt","setup.py","engines.py","relations.py","guided.py","drive.py","distill.py","SKILL.md",
+        paths=["README.md","AGENTS.md","CLAUDE.md","START.txt","GUIDE.txt","setup.py","engines.py","relations.py","guided.py","drive.py","distill.py","modules.py","modules.json","SKILL.md",
                ".agents/skills/soluta-wiki/SKILL.md",".claude/skills/soluta-wiki/SKILL.md"]
         paths += ["skills/"+name+"/SKILL.md" for name in guided.EXTRA_SKILLS]
         paths+=["Company-Wiki/"+n for n in ("START.md","COURSE.md","assistant.mjs","drive.mjs","mac.mjs","manifest.json")]

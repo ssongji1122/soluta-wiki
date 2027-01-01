@@ -29,6 +29,8 @@
     "skills/",
     "previous.json",
     "drive.py",
-    "distill.py"
+    "distill.py",
+    "modules.py",
+    "modules.json"
   ]
 }
