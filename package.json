@@ -33,6 +33,7 @@
     "distill.py",
     "modules.py",
     "modules.json",
+    "verify_slack.py",
     "slack_setup.py"
   ]
 }

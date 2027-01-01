@@ -545,7 +545,7 @@ if __name__=="__main__":
         if target.exists() and (not target.is_dir() or any(target.iterdir())):
             sys.exit("기존 자료를 보존합니다. 빈 폴더를 선택하세요.")
         target.mkdir(mode=0o700,parents=True,exist_ok=True)
-        paths=["slack_setup.py","README.md","AGENTS.md","CLAUDE.md","START.txt","GUIDE.txt","setup.py","engines.py","relations.py","guided.py","drive.py","distill.py","modules.py","modules.json","SKILL.md",
+        paths=["verify_slack.py","slack_setup.py","README.md","AGENTS.md","CLAUDE.md","START.txt","GUIDE.txt","setup.py","engines.py","relations.py","guided.py","drive.py","distill.py","modules.py","modules.json","SKILL.md",
                ".agents/skills/soluta-wiki/SKILL.md",".claude/skills/soluta-wiki/SKILL.md"]
         paths += ["skills/"+name+"/SKILL.md" for name in guided.EXTRA_SKILLS]
         paths+=["Company-Wiki/"+n for n in ("START.md","COURSE.md","assistant.mjs","worker.mjs","drive.mjs","mac.mjs","manifest.json")]
