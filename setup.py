@@ -118,7 +118,25 @@ def save():
     if not target.is_symlink() and (not target.exists() or target.read_text(encoding="utf8").startswith("# 회사 위키 설치 점검표")):
         guided.write_text(ROOT/target,"\n".join(lines)+"\n")
 
+def check_existing_wiki():
+    path = ROOT / ".ax" / "existing.json"
+    error = "기존 위키 설정을 확인할 수 없습니다. .ax/existing.json을 확인하세요."
+    if path.parent.is_symlink() or path.is_symlink():
+        raise ValueError(error)
+    try:
+        data = json.loads(path.read_text(encoding="utf8"))
+    except FileNotFoundError:
+        return
+    except (OSError, ValueError) as exc:
+        raise ValueError(error) from exc
+    if not isinstance(data, dict) or not isinstance(data.get("notes"), list):
+        raise ValueError(error)
+    if data["notes"]:
+        raise ValueError("기존 위키를 사용하므로 기본 노트를 새로 만들지 않습니다.")
+
+
 def install():
+    check_existing_wiki()
     for name in ("wiki","raw","memory-approved"):
         if (ROOT/name).resolve()!=ROOT/name:
             sys.exit("연결된 폴더에 설치하지 않습니다.")
@@ -643,7 +661,10 @@ if __name__=="__main__":
     elif cmd=="interview":
         interview(quick)
     elif cmd=="install":
-        install()
+        try:
+            install()
+        except ValueError as exc:
+            sys.exit(str(exc))
     elif cmd=="doctor":
         if (ROOT/"SCOPE.md").is_file():
             refresh_apps()
