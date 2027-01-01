@@ -242,6 +242,7 @@ AX 전환 패키지의 브랜드 정리 단계를 먼저 마친 회사는 회사
 AI가 아래 작업을 대신 수행할 수 있습니다. 원본 스킬은 공개 저장소에 두고 회사별 자료와 승인 내역은 비공개로 보관합니다. 저장소를 복제한 곳에서 `python3 setup.py init "새 회사 폴더의 절대 경로"`를 실행합니다. 이후에는 Git 저장소 밖에 준비된 회사 폴더에서만 진행하세요.
 
 - `python3 setup.py interview`는 한 항목씩 묻습니다. 엔터로 넘기거나 `/끝`으로 마치세요. `/수정 항목ID`로 앞선 답을 고칠 수 있습니다. 같은 폴더에서 다시 실행하면 이어집니다.
+- 처음에 짧게 시작하려면 `next`, `record`, `interview` 끝에 `--quick`을 붙이세요. 해결할 일, 지금 순서, 막히는 부분, 범위, 담당 역할, 사람의 승인, 성과 기준의 일곱 가지만 묻습니다. 나머지 항목은 미진행으로 남고 `--quick` 없이 실행하면 이어집니다.
 - `python3 setup.py list`에서 보류 항목을 확인합니다. `python3 setup.py install`은 기본 노트를 만들며 기존 노트는 그대로 둡니다.
 - 기본 세 도구를 이번에만 설치할 때는 승인 후 `python3 engines.py install core --approved`를 실행하세요. 하나씩 설치하려면 core를 지우고 superpowers, gstack, gbrain, crow 중 승인한 도구를 넣으세요. 대표 전용 설치는 `python3 engines.py install graphify --approved --owner`입니다.
 - `python3 engines.py status core`로 설치를 다시 확인하세요. 설치 중 문제가 생기면 해당 항목을 보류하고 이어갑니다. 도구는 전용 .tools 폴더에 있고 원래 계정 설정은 유지됩니다. 다른 폴더로 이동할 때는 실행 환경을 새로 준비하세요.
