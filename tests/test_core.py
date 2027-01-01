@@ -98,6 +98,10 @@ class Core(unittest.TestCase):
         status = self.tool("status", cwd=folder).stdout
         self.assertIn("도구 Slack, Google Sheets", status)
         self.assertIn(str(old / "문서/노트"), status)
+        for command, text in ((("find", "단가표"), "기존 위키는 이 검색에 포함되지 않습니다"), (("lint",), "기본 노트가 없어")):
+            result = core.wiki(folder, *command)
+            self.assertIn(text, result.stdout + result.stderr)
+            self.assertNotIn("Traceback", result.stderr)
         self.assertNotEqual(self.tool("keep", str(old), "--notes", "../회사", cwd=folder).returncode, 0)
         self.assertNotEqual(self.tool("keep", str(old)).returncode, 0)
 
