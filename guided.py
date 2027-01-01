@@ -18,7 +18,7 @@ PYTHON = "py -3" if WINDOWS else "python3"
 APPS = {"Obsidian": "obsidian", "Notion": "notion", "Slack": "slack", "Drive": "google-drive", "OneDrive":"onedrive"}
 CORE = ("install", "superpowers", "gstack", "gbrain")
 TOOLS = (*CORE, "crow", "graphify")
-EXTRA_SKILLS = ("soluta-llm-wiki", "soluta-crow", "soluta-graphify", "work-footer")
+EXTRA_SKILLS = ("soluta-llm-wiki", "soluta-crow", "soluta-graphify", "soluta-brand", "work-footer")
 TASKS = ("source", "access", "read", "map", "workflow", "memory", "find", "decision", "publish", "deny", "change", "result", "handover")
 PENDING = ROOT / "materials.json"
 # 윈도우에서는 승인 뒤에도 앱을 일괄 설치하지 않고 이 이름으로 설치 명령을 안내합니다.

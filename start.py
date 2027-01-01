@@ -35,7 +35,7 @@ def update():
     if not (TARGET/"SCOPE.md").is_file() or (TARGET/"SCOPE.md").is_symlink():
         sys.exit("기존 회사 폴더를 확인하세요.")
     files={key:SOURCE/key for key in [*previous,"guided.py","drive.py","distill.py"]}
-    for name in ("soluta-llm-wiki","soluta-crow","soluta-graphify","work-footer"):
+    for name in guided.EXTRA_SKILLS:
         for host in ("",".agents",".claude"):
             files[(Path(host)/"skills"/name/"SKILL.md").as_posix()]=SOURCE/"skills"/name/"SKILL.md"
     changes={}

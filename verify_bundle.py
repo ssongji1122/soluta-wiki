@@ -19,7 +19,7 @@ def invoke(root, *args, text="", success=True):
 
 RELEASED = "7bbc3ac411ad93e76b986cf0eac4c72aa5b76513"
 # main에 공개했던 나머지 버전입니다. 새로 공개할 때마다 추가합니다.
-OLDER = ("e738db211c3d75bb5158e160d1db859d1df0b20f","95c3bb8d65729bba9f96fab91629a1fdb4941915","10a28c95e4e094de4f79646f5c237c59878be4b6","7447de69deba68b7d4e9d4bbf20ef20a2514ec50","932617ef20f401fafdb418344a0a084a2dd9ad32")
+OLDER = ("e738db211c3d75bb5158e160d1db859d1df0b20f","95c3bb8d65729bba9f96fab91629a1fdb4941915","10a28c95e4e094de4f79646f5c237c59878be4b6","7447de69deba68b7d4e9d4bbf20ef20a2514ec50","932617ef20f401fafdb418344a0a084a2dd9ad32","6ca9d97b70fa286899523e04f35a0786ccfd7a75","e744a6f69bea95d1338f30f10ab63b094c95c2db")
 
 
 def verify_update(tmp):
@@ -240,7 +240,7 @@ def verify():
         invoke(b,"interview",text="해당없음\n/끝\n")
         assert json.loads((b/"progress.json").read_text(encoding="utf8"))["goal"]["status"]=="해당없음"
         assert not (b/".tools").exists()
-        for tool in ("soluta-llm-wiki","soluta-crow","soluta-graphify","work-footer"):
+        for tool in ("soluta-llm-wiki","soluta-crow","soluta-graphify","soluta-brand","work-footer"):
             for host in (".agents",".claude"):
                 assert (a/host/"skills"/tool/"SKILL.md").read_bytes()==(BASE/"skills"/tool/"SKILL.md").read_bytes()
         c=Path(tmp,"resume")
