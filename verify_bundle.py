@@ -169,6 +169,20 @@ for key,value in (("repo","https://example.com/x"),("commit","main"),("npm",["do
     except ValueError:
         continue
     raise SystemExit(key+" 항목의 잘못된 값을 통과시켰습니다.")
+# 묶음 승인에는 회사가 바꾼 모듈이 들어가지 않습니다.
+choose([],{"design":new})
+guided.revoke()
+guided.grant("modules")
+assert set(guided.modules_allowed())=={"korean-docs","office-docs"}
+# 현재 폴더에 있는 같은 이름의 파일은 실행하지 않습니다.
+import os
+from pathlib import Path
+trap=Path("kordoc.cmd" if guided.WINDOWS else "kordoc")
+trap.write_text("exit 1",encoding="utf8")
+trap.chmod(0o755)
+assert modules.engines.program("kordoc",os.pathsep.join(["",".",str(modules.ROOT/"raw-none")])) is None
+assert modules.engines.program("kordoc",str(modules.ROOT))
+trap.unlink()
 guided.grant("install")
 assert guided.modules_allowed() and "modules" not in guided.allowed()
 guided.revoke()

@@ -8,8 +8,8 @@ description: 회사 위키 폴더에서 웹 화면 디자인이나 한글·워�
 
 ## 켜고 끄고 바꾸기
 
-1. `python3 modules.py list`로 모듈의 출처, 버전, 라이선스와 상태를 확인합니다.
-2. 승인 대기인 모듈은 하는 일, 출처, 버전, 라이선스를 보여 주고 허가를 받은 뒤 `python3 modules.py on 모듈이름 --approved`로 설치합니다. 전체를 허가받았다면 `python3 modules.py install --approved`를 사용합니다.
+1. `python3 modules.py list`로 모듈의 출처, 버전, 커밋, 꾸러미, 라이선스와 상태를 확인합니다.
+2. 승인 대기인 모듈은 하는 일, 출처, 버전, 라이선스를 보여 주고 허가를 받은 뒤 `python3 modules.py on 모듈이름 --approved`로 설치합니다. 기본 목록 전체를 허가받았다면 `python3 modules.py install --approved`를 사용합니다. 회사가 바꾼 모듈은 묶음 승인에 들어가지 않습니다. 목록 내용을 그대로 보여 주고 허가받은 뒤 `--digest 확인값`을 함께 붙여 하나씩 켜세요.
 3. 쓰지 않는 모듈은 `python3 modules.py off 모듈이름`으로 끕니다. 스킬 연결만 해제하고 받은 파일은 남겨 두므로 다시 켤 때 내려받지 않습니다.
 4. 다른 도구로 바꾸거나 새 모듈을 더할 때는 `modules.json`의 항목 하나와 같은 형식으로 JSON을 작성합니다. 공식 저장소, 정확한 커밋, 라이선스, 꾸러미 버전과 기준일을 직접 확인하고 허가를 받은 뒤 `python3 modules.py set 모듈이름 --approved`의 표준 입력으로 전달합니다. 기본 목록으로 되돌릴 때는 `python3 modules.py reset 모듈이름 --approved`를 실행합니다.
 5. 새 버전 준비에 실패하면 이전 연결을 유지합니다. 직접 바꾼 스킬이 있으면 덮어쓰지 않고 보류합니다. 이유를 알리고 다른 일을 계속하세요.

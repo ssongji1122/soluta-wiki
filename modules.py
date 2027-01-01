@@ -42,7 +42,7 @@ def check(name, spec):
         raise ValueError("모듈 이름은 영문 소문자, 숫자, 붙임표로 적으세요.")
     need(isinstance(spec,dict) and REQUIRED<=set(spec)<=REQUIRED|OPTIONAL,"필수")
     for key in REQUIRED-{"skills"}:
-        need(isinstance(spec[key],str) and spec[key].strip() and "\n" not in spec[key],key)
+        need(isinstance(spec[key],str) and spec[key].strip() and spec[key].isprintable(),key)
     for key,pattern in PATTERNS.items():
         need(re.fullmatch(pattern,spec[key]),key)
     need(isinstance(spec["skills"],dict) and spec["skills"] and set(spec["skills"])<=set(engines.HOSTS),"skills")
@@ -51,7 +51,8 @@ def check(name, spec):
         need(len({Path(p).name for p in paths})==len(paths),"skills")
     for key,pattern in (("npm",NPM),("pip",PIP)):
         need(isinstance(spec.get(key,[]),list) and all(isinstance(p,str) and re.fullmatch(pattern,p) for p in spec.get(key,[])),key)
-    need(isinstance(spec.get("programs",{}),dict) and all(re.fullmatch(r"[\w.-]+",p) for p in spec.get("programs",{})),"programs")
+    need(isinstance(spec.get("programs",{}),dict) and all(re.fullmatch(r"[\w.-]+",p) and isinstance(label,str) and label.isprintable()
+                                                        for p,label in spec.get("programs",{}).items()),"programs")
     need(isinstance(spec.get("offline",False),bool),"offline")
     if "binary" in spec:
         row=spec["binary"]
@@ -82,6 +83,12 @@ def catalog():
 def enabled():
     off=choice()["off"]
     return {name:spec for name,spec in catalog().items() if name not in off}
+
+
+def bundled():
+    """묶음 승인에 넣을 수 있는 모듈입니다. 회사가 바꾼 모듈은 이름과 확인값으로 따로 승인합니다."""
+    own=choice()["modules"]
+    return {name:spec for name,spec in enabled().items() if name not in own}
 
 
 def digest(spec):
@@ -150,7 +157,7 @@ def binary(name, spec):
 def packages(name, spec):
     base=place_of(name,spec)
     if spec.get("npm") and not (base/"node.ok").is_file():
-        if not shutil.which("npm",path=engines.env()["PATH"]):
+        if not engines.program("npm",engines.env()["PATH"]):
             raise ValueError("Node.js 20 이상과 npm이 필요합니다. 설치한 뒤 다시 시도하세요.")
         (base/"node").mkdir(exist_ok=True)
         # 설치 스크립트는 실행하지 않고 기준일 뒤에 나온 하위 꾸러미도 받지 않습니다.
@@ -245,7 +252,7 @@ def verify(name, spec):
         if spec.get(key) and not (base/marker).is_file():
             raise ValueError("필요한 꾸러미를 확인하세요.")
     missing=[label for program,label in spec.get("programs",{}).items()
-             if not shutil.which(program,path=engines.env()["PATH"])]
+             if not engines.program(program,engines.env()["PATH"])]
     return "스킬 "+", ".join(sorted({Path(t).name for t in targets(name,spec)}))+(
         " · 일부 기능 보류, 없는 프로그램 "+", ".join(missing) if missing else "")
 
@@ -302,6 +309,15 @@ def show():
         print(f"{name} · {spec['label']} · {spec['repo']} {spec['version']} · {spec['license']}"
               f"{' · 회사가 바꿈' if name in picked['modules'] else ''} · {status}")
         print("  "+spec["use"])
+        print("  커밋",spec["commit"],"· 기준일",spec["before"],"· 확인값",digest(spec)[:12])
+        for key in ("npm","pip"):
+            if spec.get(key):
+                print("  "+key,", ".join(spec[key]))
+        if "binary" in spec:
+            print("  실행 파일",spec["binary"]["url"])
+            for target,(asset,expected) in spec["binary"]["sha256"].items():
+                if target.split("/")[0]==machine():
+                    print("   ",asset,expected)
 
 
 def launch(name, command):
@@ -317,7 +333,7 @@ def launch(name, command):
                   NODE_PATH=str(base/"node/node_modules"))
     if spec.get("offline"):
         values.update(KORDOC_OFFLINE="1",npm_config_offline="true")
-    program=shutil.which(command[0],path=values["PATH"])
+    program=engines.program(command[0],values["PATH"])
     if not program:
         raise ValueError(command[0]+" 실행 파일을 찾지 못했습니다.")
     command=[program,*command[1:]]
@@ -337,6 +353,7 @@ def main():
     parser.add_argument("action",choices=["list","install","on","off","set","reset"])
     parser.add_argument("name",nargs="?")
     parser.add_argument("--approved",action="store_true")
+    parser.add_argument("--digest",default="")
     o=parser.parse_args(arguments)
     guided.company()
     if o.action=="list":
@@ -351,6 +368,8 @@ def main():
         picked["modules"][o.name]=check(o.name,json.loads(guided.read_input()))
     elif o.name and o.name not in catalog():
         sys.exit("list로 모듈 이름을 확인하세요.")
+    if o.action in ("on","install") and o.name in picked["modules"] and o.digest!=digest(catalog()[o.name])[:12]:
+        sys.exit("회사가 바꾼 모듈입니다. list의 내용을 보여 주고 허가를 받은 뒤 --digest에 확인값을 붙이세요.")
     if o.action=="reset":
         picked["modules"].pop(o.name,None)
     if o.action=="off":
@@ -362,7 +381,8 @@ def main():
     active=enabled()
     names=[o.name] if o.name else list(active)
     if o.action!="off":
-        guided.grant_modules({name:digest(active[name]) for name in names if name in active})
+        rows=active if o.name else bundled()
+        guided.grant_modules({name:digest(rows[name]) for name in names if name in rows})
     failed=sync(names)
     if failed:
         sys.exit("재확인할 모듈 · "+", ".join(failed))

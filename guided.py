@@ -148,7 +148,7 @@ def grant(names, owner=False):
     approved=modules_allowed()
     if "modules" in tokens:
         import modules
-        approved.update({name:modules.digest(spec) for name,spec in modules.enabled().items()})
+        approved.update({name:modules.digest(spec) for name,spec in modules.bundled().items()})
     write_json(receipt(), {"version":revision(),"tools":sorted(tokens),"modules":approved,"time":timestamp()})
 
 
