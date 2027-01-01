@@ -21,3 +21,5 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - run: python verify_bundle.py
+      - run: python tests/test_core.py
+      - run: python tests/test_security.py
