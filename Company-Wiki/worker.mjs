@@ -1,10 +1,13 @@
 // 채널에서 부르면 허용된 위키 사본만 읽고 답이나 초안을 씁니다. 파일 수정과 외부 발송 기능은 없습니다.
 import {spawn} from 'node:child_process'
 import {readFile,writeFile,rename,lstat,realpath,readdir,mkdir,mkdtemp,copyFile,rm,access} from 'node:fs/promises'
-import {tmpdir} from 'node:os'
+import {tmpdir,homedir} from 'node:os'
+import {setTimeout as delay} from 'node:timers/promises'
 import {join,dirname,delimiter,sep,isAbsolute,resolve,relative} from 'node:path'
 
-const LIMIT={files:2000,bytes:20*1048576,file:1048576,minutes:10,queue:20,text:4000}
+const LIMIT={files:2000,bytes:20*1048576,file:1048576,minutes:10,queue:20,text:4000,waits:12}
+// 로그인한 Claude의 사용 한도에 걸린 실패입니다.
+const busy=/(session|usage|weekly|rate) limit|limit reached|hit your .*limit/i
 const TOOLS='Read'
 const groupName=/^[a-z][a-z0-9_-]{0,39}$/
 const channelId=/^[CG][A-Z0-9]{8,}$/
@@ -21,7 +24,9 @@ export async function settings(base){
   if(!text(c.name,40)||!text(c.voice,1000))throw Error('이름은 40자, 말투는 1,000자 안으로 적으세요.')
   if(!text(c.claude,500)||!isAbsolute(c.claude))throw Error('claude에는 실행 파일의 전체 경로를 적으세요.')
   if(!/^[a-z0-9][a-z0-9.-]{0,60}$/.test(c.model??''))throw Error('model을 확인하세요.')
-  if(!money(c.perJobUsd)||!money(c.monthlyUsd)||c.perJobUsd>c.monthlyUsd)throw Error('한 건 한도와 월 한도를 달러로 적으세요.')
+  // 기본은 이 컴퓨터에 로그인된 Claude입니다. api를 고르면 회사 API 키를 쓰고 금액 한도를 지킵니다.
+  if(!['login','api'].includes(c.billing??='login'))throw Error('billing에는 login 또는 api를 적으세요.')
+  if(c.billing==='api'&&(!money(c.perJobUsd)||!money(c.monthlyUsd)||c.perJobUsd>c.monthlyUsd))throw Error('한 건 한도와 월 한도를 달러로 적으세요.')
   const lists=(o,key,item)=>o&&typeof o==='object'&&!Array.isArray(o)&&Object.keys(o).length&&
     Object.entries(o).every(([k,v])=>key.test(k)&&Array.isArray(v)&&v.length&&v.every(item))
   if(!lists(c.folders,groupName,v=>typeof v==='string'&&isAbsolute(v)))throw Error('folders에 그룹별 폴더의 전체 경로를 적으세요.')
@@ -107,12 +112,14 @@ export function instructions(config){
 }
 
 export function ask(config,{cwd,prompt,key,launch=spawn,extra={}}){
-  const args=['-p','--bare','--restricted','--strict-mcp-config','--disable-slash-commands','--no-session-persistence',
-    '--permission-mode','dontAsk','--tools',TOOLS,'--model',config.model,'--max-budget-usd',String(config.perJobUsd),
+  const api=config.billing==='api'
+  const args=['-p',api?'--bare':'--safe-mode','--restricted','--strict-mcp-config','--disable-slash-commands','--no-session-persistence',
+    '--permission-mode','dontAsk','--tools',TOOLS,'--model',config.model,...(api?['--max-budget-usd',String(config.perJobUsd)]:[]),
     '--output-format','json','--system-prompt',instructions(config)]
-  // 슬랙 토큰과 관리자의 개인 설정은 넘기지 않습니다.
-  const env={PATH:[dirname(process.execPath),process.env.PATH].join(delimiter),HOME:dirname(cwd),USERPROFILE:dirname(cwd),
-    CLAUDE_CONFIG_DIR:join(dirname(cwd),'config'),ANTHROPIC_API_KEY:key,
+  // 슬랙 토큰은 넘기지 않습니다. 로그인 정보는 Claude가 직접 읽고 이 프로그램은 읽거나 저장하지 않습니다.
+  const env={PATH:[dirname(process.execPath),process.env.PATH].join(delimiter),
+    ...(api?{HOME:dirname(cwd),USERPROFILE:dirname(cwd),CLAUDE_CONFIG_DIR:join(dirname(cwd),'config'),ANTHROPIC_API_KEY:key}
+      :{HOME:homedir(),USERPROFILE:homedir(),...(process.env.USER?{USER:process.env.USER}:{})}),
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC:'1',...extra}
   if(process.env.SystemRoot)env.SystemRoot=process.env.SystemRoot
   return new Promise((done,fail)=>{
@@ -125,17 +132,19 @@ export function ask(config,{cwd,prompt,key,launch=spawn,extra={}}){
     child.on('close',()=>{
       clearTimeout(timer)
       let r
-      try{r=JSON.parse(out)}catch{return done({ok:false})}
+      try{r=JSON.parse(out)}catch{return done({ok:false,limited:busy.test(out)})}
       const cost=typeof r.total_cost_usd==='number'&&r.total_cost_usd>=0?r.total_cost_usd:undefined
-      done({ok:!r.is_error&&r.subtype==='success'&&typeof r.result==='string'&&!!r.result.trim(),text:r.result,cost})
+      const ok=!r.is_error&&r.subtype==='success'&&typeof r.result==='string'&&!!r.result.trim()
+      done({ok,text:r.result,cost,limited:!ok&&busy.test(String(r.result))})
     })
     child.stdin.end(prompt)
   })
 }
 
-export async function createWorker({base,policy,grants,slack,bot,key=process.env.ANTHROPIC_API_KEY,launch,extra,now=()=>new Date()}){
-  if(!await settings(base))return null
-  if(!key)throw Error('일하는 직원의 API 키를 실행 환경에 설정하세요.')
+export async function createWorker({base,policy,grants,slack,bot,key=process.env.ANTHROPIC_API_KEY,launch,extra,now=()=>new Date(),pause=()=>delay(30*60000)}){
+  const start=await settings(base)
+  if(!start)return null
+  if(start.billing==='api'&&!key)throw Error('일하는 직원의 API 키를 실행 환경에 설정하세요.')
   const file=join(base,'worker-state.json')
   // 대화 내용은 남기지 않고 처리 여부와 비용만 기록합니다.
   const state=JSON.parse(await readFile(file,'utf8').catch(e=>{if(e.code==='ENOENT')return '{"seen":{},"spend":{}}';throw e}))
@@ -160,8 +169,10 @@ export async function createWorker({base,policy,grants,slack,bot,key=process.env
   async function work(event,at){
     const {config,groups}=await allowed(event)
     if(!groups.length)return say(at,'권한이 바뀌어 처리하지 않았습니다.')
+    const api=config.billing==='api'
+    if(api&&!key)return say(at,'설정이 바뀌어 비서를 다시 켜야 합니다. 관리자에게 알려 주세요.')
     const month=now().toISOString().slice(0,7),spent=state.spend[month]??0
-    if(spent+config.perJobUsd>config.monthlyUsd)return say(at,'이번 달 사용 한도에 도달해 처리하지 않았습니다. 관리자에게 확인해 주세요.')
+    if(api&&spent+config.perJobUsd>config.monthlyUsd)return say(at,'이번 달 사용 한도에 도달해 처리하지 않았습니다. 관리자에게 확인해 주세요.')
     const box=await mkdtemp(join(await realpath(tmpdir()),'company-wiki-'))
     try{
       const cwd=join(box,'wiki')
@@ -172,11 +183,16 @@ export async function createWorker({base,policy,grants,slack,bot,key=process.env
       const prompt=[...before.map(t=>'앞선 요청: '+t.question+'\n앞선 답: '+t.answer),'이번 요청: '+question,
         '파일 목록(관련이 높은 순서, 세로줄 뒤는 맞은 문장):\n'+await shortlist(cwd,[...before.map(t=>t.question),question].join(' '))].join('\n\n')
       // 중간에 꺼져도 비용이 빠지지 않도록 한 건 한도를 먼저 적고, 끝나면 실제 금액으로 바꿉니다.
-      state.spend[month]=spent+config.perJobUsd
-      await save()
-      const result=await ask(config,{cwd,prompt,key,launch,extra})
-      state.spend[month]=spent+(result.cost??config.perJobUsd)
-      await save()
+      if(api){state.spend[month]=spent+config.perJobUsd;await save()}
+      let result=await ask(config,{cwd,prompt,key,launch,extra})
+      if(api){state.spend[month]=spent+(result.cost??config.perJobUsd);await save()}
+      // 로그인한 계정의 한도에 걸리면 30분마다 다시 해 보고, 6시간이 지나면 그만둡니다.
+      for(let n=0;!api&&result.limited&&n<LIMIT.waits;n++){
+        if(!n)await say(at,'지금 AI 사용 한도에 걸렸습니다. 풀리는 대로 이어서 처리하겠습니다.')
+        await pause()
+        if(!(await allowed(event)).groups.length)break
+        result=await ask(config,{cwd,prompt,key,launch,extra})
+      }
       if(!result.ok)return say(at,'끝내지 못했습니다. 요청을 나누어 다시 불러 주세요. 계속되면 관리자에게 알려 주세요.')
       const latest=await allowed(event)
       if(groups.some(g=>!latest.groups.includes(g)))return say(at,'처리하는 동안 권한이 바뀌어 답을 보내지 않았습니다.')
@@ -227,13 +243,13 @@ export async function check(base,launch=spawn){
     child.stdout.setEncoding('utf8').on('data',d=>out+=d)
     child.on('error',fail).on('close',()=>done(out))
   })
-  for(const flag of ['--bare','--restricted','--max-budget-usd'])if(!help.includes(flag))throw Error('Claude Code를 최신 버전으로 올리세요. 필요한 옵션이 없습니다. '+flag)
+  for(const flag of ['--restricted',...(config.billing==='api'?['--bare','--max-budget-usd']:['--safe-mode'])])if(!help.includes(flag))throw Error('Claude Code를 최신 버전으로 올리세요. 필요한 옵션이 없습니다. '+flag)
   const counts=[]
   for(const group of Object.keys(config.folders)){
     const box=await mkdtemp(join(await realpath(tmpdir()),'company-wiki-'))
     try{counts.push(group+' '+await snapshot(base,config,[group],join(box,'wiki'))+'개')}
     finally{await rm(box,{recursive:true,force:true})}
   }
-  const text=`일하는 직원 「${config.name}」. 읽을 파일 ${counts.join(', ')}. 채널 ${Object.keys(config.channels).length}곳. 한 건 ${config.perJobUsd}달러, 한 달 ${config.monthlyUsd}달러까지.`
+  const text=`일하는 직원 「${config.name}」. 읽을 파일 ${counts.join(', ')}. 채널 ${Object.keys(config.channels).length}곳. ${config.billing==='api'?`API 키 사용, 한 건 ${config.perJobUsd}달러, 한 달 ${config.monthlyUsd}달러까지.`:'이 컴퓨터에 로그인된 Claude 사용.'}`
   return {text,groups:Object.keys(config.folders)}
 }

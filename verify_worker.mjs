@@ -11,9 +11,10 @@ import {policy,grants,lookup} from './Company-Wiki/assistant.mjs'
 // 이 파일이 가짜 AI 역할도 합니다. 받은 옵션과 보이는 파일을 그대로 돌려줍니다.
 if(process.argv[2]==='fake'){
   const args=process.argv.slice(3)
-  if(args[0]==='--help'){console.log('--bare --restricted --max-budget-usd');process.exit()}
+  if(args[0]==='--help'){console.log('--bare --safe-mode --restricted --max-budget-usd');process.exit()}
   let prompt='';for await(const d of process.stdin)prompt+=d
   if(prompt.includes('깨진 결과')){console.log('오류');process.exit(1)}
+  if(prompt.includes('한도 시험')&&!process.env.LIMIT_OVER){console.log(JSON.stringify({subtype:'success',is_error:true,result:"You've hit your session limit"}));process.exit(1)}
   const files=(await readdir('.',{recursive:true})).filter(f=>f.endsWith('.md')||f.endsWith('.json')).map(f=>f.replaceAll('\\','/')).sort()
   console.log(JSON.stringify({subtype:'success',is_error:false,total_cost_usd:0.1,
     result:JSON.stringify({args,files,prompt,env:Object.keys(process.env)})}))
@@ -31,7 +32,7 @@ try{
   if(process.platform!=='win32')await symlink(join(owner,'대표.md'),join(team,'연결.md'))
   const T='T00000001',A='A00000001',STAFF='U00000001',BOSS='U00000002',OTHER='U00000003',ROOM='C00000001',PRIVATE='C00000002'
   const roster={team:T,app:A,members:[{id:STAFF,groups:['team']},{id:BOSS,groups:['team','owner']}]}
-  const config={name:'시험 직원',voice:'정중하게 씁니다.',claude:process.execPath,model:'sonnet',perJobUsd:0.5,monthlyUsd:1,
+  const config={name:'시험 직원',voice:'정중하게 씁니다.',claude:process.execPath,model:'sonnet',billing:'api',perJobUsd:0.5,monthlyUsd:1,
     channels:{[ROOM]:['team'],[PRIVATE]:['owner','team']},folders:{team:[team],owner:[owner]}}
   const put=(name,v)=>writeFile(join(base,name),JSON.stringify(v))
   await put('access.json',roster);await put('worker.json',config)
@@ -44,7 +45,8 @@ try{
   const self=fileURLToPath(import.meta.url)
   const launch=(_file,args,opts)=>{calls++;onRun();return spawn(process.execPath,[self,'fake',...args],opts)}
   let clock=new Date('2027-01-10T00:00:00Z')
-  const open=()=>createWorker({base,policy,grants,slack,bot:'xoxb-비밀',key:'시험용',launch,now:()=>clock})
+  let extra={},pause=async()=>{}
+  const open=(key='시험용')=>createWorker({base,policy,grants,slack,bot:'xoxb-비밀',key,launch,extra,now:()=>clock,pause:()=>pause()})
   let worker=await open(),n=0
   const call=(user=STAFF,channel=ROOM,text='<@U00000009> 기준 알려줘',more={},outer={})=>({type:'event_callback',team_id:T,api_app_id:A,...outer,
     event:{type:'app_mention',user,channel,text,ts:`1700000000.${String(++n).padStart(6,'0')}`,...more}})
@@ -119,11 +121,26 @@ try{
   const record=await readFile(join(base,'worker-state.json'),'utf8')
   assert.ok(!record.includes('기준')&&!record.includes('시험용')&&!record.includes('비밀'))
 
+  // 로그인 방식은 API 키와 금액 한도 없이 돌고, 사용 한도에 걸리면 기다렸다 이어 합니다.
+  const {perJobUsd,monthlyUsd,billing,...login}=config
+  await put('worker.json',login);worker=await open(null)
+  const mine=reply(await run(call()))
+  assert.ok(mine.args.includes('--safe-mode')&&mine.args.includes('--restricted')&&mine.args.includes('dontAsk'))
+  assert.ok(!mine.args.includes('--bare')&&!mine.args.includes('--max-budget-usd'))
+  assert.ok(!mine.env.includes('ANTHROPIC_API_KEY')&&!mine.env.some(k=>k.startsWith('SLACK')))
+  let waits=0;pause=async()=>{if(++waits===2)extra.LIMIT_OVER='1'}
+  const late=await run(call(STAFF,ROOM,'한도 시험'))
+  assert.equal(waits,2);assert.equal(late.filter(m=>m.text.includes('한도에 걸렸습니다')).length,1);assert.equal(late.length,3)
+  delete extra.LIMIT_OVER;waits=0;pause=async()=>{waits++}
+  assert.match((await run(call(STAFF,ROOM,'한도 시험'))).at(-1).text,/끝내지 못했습니다/);assert.equal(waits,12)
+  assert.match((await check(base,launch)).text,/로그인된 Claude/)
+  await put('worker.json',config);await assert.rejects(open(null),/API 키/)
+
   // 전체 호출 무력화와 설정 검사입니다.
   assert.equal(pieces('<!channel> 확인')[0],'&lt;!channel&gt; 확인')
   assert.equal(pieces('가'.repeat(20000)).length,5)
   assert.match((await check(base,launch)).text,/시험 직원/)
-  for(const bad of [{claude:'claude'},{perJobUsd:0},{perJobUsd:2},{channels:{[ROOM]:['없음']}},{folders:{team:['상대/경로']}},{name:''}]){
+  for(const bad of [{claude:'claude'},{perJobUsd:0},{perJobUsd:2},{channels:{[ROOM]:['없음']}},{folders:{team:['상대/경로']}},{name:''},{billing:'무료'}]){
     await put('worker.json',{...config,...bad});await assert.rejects(settings(base),undefined,JSON.stringify(bad))
   }
   for(const folder of [box,base])await assert.rejects(snapshot(base,{folders:{team:[folder]}},['team'],join(box,'out')),/비서 프로그램/)
