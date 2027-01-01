@@ -161,6 +161,7 @@ Google Drive 또는 OneDrive의 데스크톱 동기화 폴더를 사용합니다
 - [Crow](./skills/soluta-crow/SKILL.md)는 승인 사본을 검색하고 최신 원문을 대조합니다.
 - [Graphify](./skills/soluta-graphify/SKILL.md)는 대표가 허용한 경우 실제 wiki 폴더에서 직접 연결한 노트와 끊어진 링크를 검사합니다. `python3 setup.py lint`로 먼저 검사하고 `python3 engines.py inspect graphify --owner --approved`로 확인합니다. 결과는 관리자 폴더의 `.tools/owner-graph.txt`와 JSON에 남습니다.
 - [브랜드 기준 만들기](./skills/soluta-brand/SKILL.md)는 가이드가 없는 회사의 홈페이지와 인스타그램을 읽어 브랜드, 디자인, 말투 초안과 대표에게 물을 질문을 만듭니다. 대표가 확정한 내용만 브랜드와 말투 노트에 연결합니다. 가이드가 있으면 기준과 실제 게시물이 어긋난 곳을 찾습니다. “브랜드 기준 만들어 줘”라고 하면 시작합니다.
+- [슬랙에서 일하는 AI 직원](./skills/soluta-slack/SKILL.md)은 채널에서 부르면 허용된 위키만 읽고 답이나 초안을 씁니다. 이름, 말투, 부를 수 있는 사람, 채널, 읽을 폴더, 비용 한도를 회사가 정합니다. 발송과 수정은 하지 않습니다. 맥에서 쓸 수 있으며 회사의 Claude API 키가 필요합니다. “슬랙 직원 설치해 줘”라고 요청하세요.
 - [업무 마무리와 증류](./skills/work-footer/SKILL.md)는 확인한 사실과 적용 결과를 구분하고 다음 업무에 다시 쓸 기준을 하나만 제안합니다. ① 반영을 선택하고 쓰기 권한이 있을 때만 기록하고 다시 읽습니다. ② 보류는 저장하지 않습니다. 다음 업무에서 같은 기준을 찾아 실제 결과를 연결합니다. 회사 폴더 밖의 AI 설정은 바꾸지 않습니다.
 
 ## 한 번에 준비하는 도구

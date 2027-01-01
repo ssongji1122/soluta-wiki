@@ -44,7 +44,7 @@ def verify_update(tmp):
         progress=(root/"progress.json").read_bytes()
         result=update(root)
         assert result.returncode==0,result.stderr
-        for name in ("setup.py","engines.py","guided.py","drive.py","distill.py"):
+        for name in ("setup.py","engines.py","guided.py","drive.py","distill.py","Company-Wiki/assistant.mjs","Company-Wiki/worker.mjs","Company-Wiki/mac.mjs"):
             assert (root/name).read_bytes()==(BASE/name).read_bytes(),name
         assert (root/"progress.json").read_bytes()==progress
         assert "이전 승인이 끝났습니다" in invoke(root,"doctor")
@@ -240,7 +240,7 @@ def verify():
         invoke(b,"interview",text="해당없음\n/끝\n")
         assert json.loads((b/"progress.json").read_text(encoding="utf8"))["goal"]["status"]=="해당없음"
         assert not (b/".tools").exists()
-        for tool in ("soluta-llm-wiki","soluta-crow","soluta-graphify","soluta-brand","work-footer"):
+        for tool in ("soluta-llm-wiki","soluta-crow","soluta-graphify","soluta-brand","soluta-slack","work-footer"):
             for host in (".agents",".claude"):
                 assert (a/host/"skills"/tool/"SKILL.md").read_bytes()==(BASE/"skills"/tool/"SKILL.md").read_bytes()
         c=Path(tmp,"resume")

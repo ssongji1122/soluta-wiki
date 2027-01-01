@@ -43,7 +43,10 @@ function terms(text){
 }
 async function loadGroup(base,team,group){
   const parent=join(base,'approved');
-  if(!namePattern.test(group)||(await lstat(parent)).isSymbolicLink())throw Error('그룹 경로를 확인하세요.');
+  const missing=e=>{if(e.code==='ENOENT')return null;throw e};
+  const folder=await lstat(parent).catch(missing);
+  if(!namePattern.test(group)||folder?.isSymbolicLink())throw Error('그룹 경로를 확인하세요.');
+  if(!folder||!await lstat(join(parent,group+'.json')).catch(missing))return [];
   const data=await jsonFile(join(parent,group+'.json'));
   if(data.team!==team||data.group!==group||!Array.isArray(data.records))throw Error('다른 회사 또는 다른 그룹 자료입니다.');
   for(const doc of data.records){
@@ -116,6 +119,9 @@ export async function listen(){
   if(!bot?.startsWith('xoxb-')||!app?.startsWith('xapp-'))throw Error('토큰은 실행 환경에 설정하세요.');
   const team=await slack('auth.test',bot);
   if(team.team_id!==config.team)throw Error('워크스페이스가 다릅니다.');
+  // worker.json이 있을 때만 채널에서 일하는 직원을 함께 켭니다. 같은 앱에 프로그램을 둘 띄우면 메시지가 나뉩니다.
+  const {createWorker}=await import('./worker.mjs');
+  const worker=await createWorker({base:root,policy,grants,slack,bot});
   while(true){
     const connection=await slack('apps.connections.open',app);
     const url=new URL(connection.url);
@@ -129,7 +135,9 @@ export async function listen(){
           const packet=JSON.parse(data); if(packet.type==='hello'&&packet.connection_info.app_id===config.app)console.log('ready');
           if(packet.type==='disconnect'){socket.close();return}
           if(packet.envelope_id)socket.send(JSON.stringify({envelope_id:packet.envelope_id}));
-          if(packet.type==='events_api')handle(packet.payload,bot,team).catch(()=>console.error('응답 보류. 권한과 자료를 확인하세요.'));
+          if(packet.type==='events_api'&&packet.payload?.event?.type==='app_mention')
+            worker?.mention(packet.payload).catch(()=>console.error('호출 처리 보류. 설정을 확인하세요.'));
+          else if(packet.type==='events_api')handle(packet.payload,bot,team).catch(()=>console.error('응답 보류. 권한과 자료를 확인하세요.'));
         }catch{console.error('이벤트 확인 필요');}
       };
     });
@@ -142,11 +150,14 @@ if(process.argv[1]&&pathToFileURL(resolve(process.argv[1])).href===import.meta.u
     const config=await policy();
     if(process.argv[2]==='start')await listen();
     else{
+      const {check}=await import('./worker.mjs');
+      const ready=await check(root);
+      if(ready)console.log(ready.text);
       const groups=new Set(config.members.flatMap(m=>m.groups));
       if(!groups.size)throw Error('직원과 자료를 먼저 지정하세요.');
       for(const group of groups){
         const rows=await loadGroup(root,config.team,group);
-        if(!rows.length)throw Error('승인된 답변이 없는 그룹입니다.');
+        if(!rows.length&&!ready?.groups.includes(group))throw Error('승인된 답변이 없는 그룹입니다.');
       }
       console.log('로컬 설정 확인 완료. 직원 '+config.members.length+'명, 그룹 '+groups.size+'개. Slack 실계정 시험은 별도입니다.');
     }

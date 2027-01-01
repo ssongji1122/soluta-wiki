@@ -30,6 +30,7 @@ if(action==='install'){
  const key=k=>exec('/usr/bin/security',['find-generic-password','-s',name,'-a',k,'-w'],{encoding:'utf8'}).trim()
  process.env.SLACK_APP_TOKEN=key('app')
  process.env.SLACK_BOT_TOKEN=key('bot')
+ if(existsSync('worker.json'))process.env.ANTHROPIC_API_KEY=key('ai')
  const {listen}=await import('./assistant.mjs')
  await listen()
 }else console.log('키체인 항목 이름',name,'\n자동 실행 설정',dest,existsSync(dest)?'등록 파일 있음':'등록 파일 없음')
