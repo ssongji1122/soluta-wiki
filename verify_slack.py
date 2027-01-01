@@ -48,23 +48,30 @@ def exercise(folder,name,role,question,answer,team,app):
     link=("slack","link","--group","owner","--note",path.name,"--line",line)
     command(folder,*link,data=question,ok=False)
     command(folder,*link,"--approved",data=question)
-    assert answer in ask(folder,owner,question)
-    assert answer not in ask(folder,staff,question)
-    assert answer not in ask(folder,"U00000003",question)
+    source = f"{path.name} · {line}행"
+    denied = "이 질문에 제공할 수 있는 자료가 없습니다. 회사 위키 관리자에게 확인해 주세요."
+    expected = f"{answer}\n\n출처 · {source}"
+    assert ask(folder, owner, question).strip() == expected
+    assert ask(folder, staff, question).strip() == denied
+    assert ask(folder, "U00000003", question).strip() == denied
     subprocess.run(["node","Company-Wiki/assistant.mjs","check"],cwd=folder,check=True)
     command(folder,"slack","withdraw","--group","owner","--approved",data=question)
-    assert answer not in ask(folder,owner,question)
+    assert ask(folder, owner, question).strip() == denied
     command(folder,"slack","link","--group","staff","--note",path.name,"--line",line,"--approved",data=question)
-    assert answer in ask(folder,staff,question)
+    assert ask(folder, staff, question).strip() == expected
+    assert ask(folder, owner, question).strip() == expected
     command(folder,"slack","remove","--approved",data=staff)
-    assert answer not in ask(folder,staff,question)
+    assert ask(folder, staff, question).strip() == denied
+    assert ask(folder, owner, question).strip() == expected
     with path.open("a",encoding="utf8") as handle:
         handle.write("\n")
-    assert answer not in ask(folder,owner,question)
+    assert ask(folder, owner, question).strip() == denied
     print("PASS 이름·역할 재개, 승인이 없는 연결 거절, 대표와 직원 분리, 권한 회수, 원문 변경 차단")
 
 
 if __name__=="__main__":
+    if not __debug__:
+        sys.exit("검사를 실행하려면 Python 최적화 옵션을 끄세요.")
     with tempfile.TemporaryDirectory() as temp:
         exercise(Path(temp).resolve()/"company","솔루타 회사 위키","업무 기준 안내",
                  "기본 노트의 이름과 연결 순서는 어떻게 하나요?",

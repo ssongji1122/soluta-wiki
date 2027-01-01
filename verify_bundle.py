@@ -44,7 +44,7 @@ def verify_update(tmp):
         progress=(root/"progress.json").read_bytes()
         result=update(root)
         assert result.returncode==0,result.stderr
-        for name in ("setup.py","engines.py","guided.py","drive.py","distill.py","modules.py","modules.json","Company-Wiki/assistant.mjs","Company-Wiki/worker.mjs","Company-Wiki/mac.mjs"):
+        for name in ("verify_slack.py","setup.py","engines.py","guided.py","drive.py","distill.py","modules.py","modules.json","Company-Wiki/assistant.mjs","Company-Wiki/worker.mjs","Company-Wiki/mac.mjs"):
             assert (root/name).read_bytes()==(BASE/name).read_bytes(),name
         assert (root/"progress.json").read_bytes()==progress
         assert "이전 승인이 끝났습니다" in invoke(root,"doctor")
