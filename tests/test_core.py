@@ -64,6 +64,62 @@ class Core(unittest.TestCase):
         self.assertIn("보안 단계 1/8", self.tool("status", cwd=folder).stdout)
         self.assertNotEqual(self.tool("init", str(folder)).returncode, 0)
 
+    def test_existing_setup(self):
+        old = self.base / "쓰던 업무"
+        (old / "문서/노트").mkdir(parents=True)
+        (old / ".claude/skills/발주").mkdir(parents=True)
+        (old / "node_modules/x").mkdir(parents=True)
+        for n in range(6):
+            (old / f"문서/노트/{n}.md").write_text("고객 원문", encoding="utf8")
+            (old / f"node_modules/x/{n}.md").write_text("", encoding="utf8")
+        (old / "AGENTS.md").write_text("안내", encoding="utf8")
+        (old / ".claude/skills/발주/SKILL.md").write_text("", encoding="utf8")
+        (old / ".mcp.json").write_text(json.dumps({"mcpServers": {"slack": {"env": {"TOKEN": "비밀값"}}}}), encoding="utf8")
+        (old / ".claude/settings.json").write_text("{", encoding="utf8")
+        (self.base / "설정/plugins").mkdir(parents=True)
+        (self.base / "설정/plugins/installed_plugins.json").write_text('{"plugins": {"superpowers@x": []}}', encoding="utf8")
+        before = tree(old)
+        for git in (False, True):
+            if git:
+                subprocess.run(["git", "init", "-q"], cwd=old, check=True)
+                (old / ".gitignore").write_text("node_modules/\n", encoding="utf8")
+            result = self.tool("scan", str(old))
+            self.assertEqual(result.returncode, 0, result.stderr)
+            for text in ("AGENTS.md", "1개 · 발주", "등록한 연결 slack", "기본 도구 superpowers", "노트 폴더 문서/노트 · 6개"):
+                self.assertIn(text, result.stdout)
+            for text in ("비밀값", "고객 원문", "node_modules"):
+                self.assertNotIn(text, result.stdout)
+        self.assertEqual({k: v for k, v in tree(old).items() if k in before}, before)
+        self.assertNotEqual(self.tool("scan", str(Path.home())).returncode, 0)
+        folder = self.base / "회사"
+        self.assertEqual(self.tool("init", str(folder)).returncode, 0)
+        result = self.tool("keep", str(old), "--notes", "문서/노트", "--tools", "Slack", "Google Sheets", cwd=folder)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        status = self.tool("status", cwd=folder).stdout
+        self.assertIn("도구 Slack, Google Sheets", status)
+        self.assertIn(str(old / "문서/노트"), status)
+        for command, text in ((("find", "단가표"), "기존 위키는 이 검색에 포함되지 않습니다"), (("lint",), "기본 노트가 없어")):
+            result = core.wiki(folder, *command)
+            self.assertIn(text, result.stdout + result.stderr)
+            self.assertNotIn("Traceback", result.stderr)
+        self.assertNotEqual(self.tool("keep", str(old), "--notes", "../회사", cwd=folder).returncode, 0)
+        self.assertNotEqual(self.tool("keep", str(old)).returncode, 0)
+
+    def test_survey(self):
+        data = self.base / "공유 자료"
+        (data / "옛날").mkdir(parents=True)
+        for name in ("단가표.xlsx", "단가표_최종.xlsx", "옛날/단가표 (1).xlsx", "단가표_진짜최종_20250301.xlsx", "계약서.hwp", "사진.jpg", "~$단가표.xlsx"):
+            (data / name).write_text("고객 원문", encoding="utf8")
+        os.utime(data / "옛날/단가표 (1).xlsx", (1, 1))
+        before = tree(data)
+        result = self.tool("survey", str(data))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for text in ("파일 6 개", "수정하지 않은 파일 1 개", "표 4개", "비슷한 이름 1 묶음", "옛날/단가표 (1).xlsx"):
+            self.assertIn(text, result.stdout)
+        self.assertNotIn("고객 원문", result.stdout)
+        self.assertEqual(tree(data), before)
+        self.assertNotEqual(self.tool("survey", str(Path.home())).returncode, 0)
+
     def test_refuses(self):
         used = self.base / "쓰던 폴더"
         used.mkdir()

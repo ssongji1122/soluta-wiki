@@ -48,7 +48,9 @@ def update():
         current=dest.read_bytes() if dest.exists() else None
         if current==source.read_bytes():
             continue
-        if current is not None and not known(current,[*previous.get(key,[]),hashlib.sha256(source.read_bytes()).hexdigest()]):
+        # .agents와 .claude의 스킬은 skills 원본과 같은 사본이므로 원본의 이전 기록도 함께 봅니다.
+        original=key.removeprefix(".agents/").removeprefix(".claude/")
+        if current is not None and not known(current,[*previous.get(key,[]),*previous.get(original,[]),hashlib.sha256(source.read_bytes()).hexdigest()]):
             sys.exit(f"직접 바꾼 파일을 보존하기 위해 갱신하지 않았습니다. {key}")
         changes[key]=current
     if not changes:

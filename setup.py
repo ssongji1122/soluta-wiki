@@ -509,6 +509,10 @@ def find(query):
         sys.exit("검색 중 승인 사본이 바뀌었습니다. 결과를 보류합니다.")
     for row in matches:
         print(*row)
+    if not matches:
+        print("회사 폴더에서는 찾지 못했습니다.")
+    if (ROOT/".ax/existing.json").is_file():
+        print("기존 위키는 이 검색에 포함되지 않습니다. .ax/existing.json에 적힌 위치를 직접 확인하세요.")
 
 if __name__=="__main__":
     args=sys.argv[1:] or ["next"]
@@ -662,6 +666,8 @@ if __name__=="__main__":
         show(cmd=="list",quick)
     elif cmd=="lint":
         guided.company()
+        if not (ROOT/"wiki").is_dir():
+            sys.exit("회사 폴더에 기본 노트가 없어 검사하지 않았습니다. 기존 위키를 쓰고 있다면 그 위키에서 직접 확인하세요.")
         from relations import scan
         notes,paths,broken,isolated=scan(ROOT/"wiki")
         missing=sorted(set(NOTES)-set(notes))
