@@ -160,6 +160,14 @@ choose([],{})
 guided.grant_modules({"design":modules.digest(spec)})
 assert modules.sync()==["design"] and skill.read_text(encoding="utf8")=="회사 스킬"
 assert modules.CATALOG.read_bytes()==original
+for url in ("https://github.com/pbakaus/impeccable/releases/download/v1/\\x1b[2K","https://github.com/pbakaus/impeccable/releases/download/../x/"):
+    bad=copy.deepcopy(spec)
+    bad["binary"]["url"]=url
+    try:
+        modules.check("design",bad)
+    except ValueError:
+        continue
+    raise SystemExit("잘못된 실행 파일 주소를 통과시켰습니다.")
 for key,value in (("repo","https://example.com/x"),("commit","main"),("npm",["docx"]),("pip",["lxml>=1"]),
                   ("skills",{".claude":["../x"]}),("run","x"),("license","")):
     bad=copy.deepcopy(spec)

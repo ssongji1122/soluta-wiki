@@ -30,7 +30,7 @@ PIP = r"[A-Za-z0-9][\w.-]*==\d[\w.]*"
 
 def inside(text):
     """저장소 안의 상대 경로만 허용합니다."""
-    return (isinstance(text,str) and re.fullmatch(r"[\w.@/-]+",text) is not None
+    return (isinstance(text,str) and re.fullmatch(r"[A-Za-z0-9_.@/-]+",text) is not None
             and not text.startswith(("/","-")) and ".." not in text.split("/"))
 
 
@@ -57,7 +57,8 @@ def check(name, spec):
     if "binary" in spec:
         row=spec["binary"]
         need(isinstance(row,dict) and set(row)=={"to","url","sha256"} and inside(row["to"]) and isinstance(row["sha256"],dict)
-             and str(row["url"]).startswith("https://github.com/"+spec["repo"]+"/releases/download/"),"binary")
+             and isinstance(row["url"],str) and ".." not in row["url"] and re.fullmatch(
+                 "https://github\\.com/"+re.escape(spec["repo"])+r"/releases/download/[A-Za-z0-9._+-]+/",row["url"]),"binary")
         for target,value in row["sha256"].items():
             need(inside(target) and isinstance(value,list) and len(value)==2 and inside(value[0])
                  and re.fullmatch(r"[0-9a-f]{64}",str(value[1])),"binary")
@@ -109,8 +110,9 @@ def checkout(name, spec):
     if not (src/".git").exists():
         src.mkdir(parents=True,exist_ok=True)
         engines.run(src,"git","init","-q")
-        engines.run(src,"git","remote","add","origin","https://github.com/"+spec["repo"]+".git")
     if not (src/".git/index").exists():
+        # 중간에 끊긴 설치도 이어서 받도록 주소를 매번 같은 값으로 적습니다.
+        engines.run(src,"git","config","remote.origin.url","https://github.com/"+spec["repo"]+".git")
         # 저장소 전체 대신 쓰는 스킬 폴더와 라이선스만 받습니다.
         engines.run(src,"git","sparse-checkout","set","--no-cone","/LICENSE*","/NOTICE*",*["/"+p+"/" for p in wanted])
         engines.run(src,"git","fetch","-q","--no-tags","--depth=1","--filter=blob:none","origin",spec["commit"])
@@ -309,7 +311,7 @@ def show():
         print(f"{name} · {spec['label']} · {spec['repo']} {spec['version']} · {spec['license']}"
               f"{' · 회사가 바꿈' if name in picked['modules'] else ''} · {status}")
         print("  "+spec["use"])
-        print("  커밋",spec["commit"],"· 기준일",spec["before"],"· 확인값",digest(spec)[:12])
+        print("  커밋",spec["commit"],"· 기준일",spec["before"],"· 확인값",digest(spec))
         for key in ("npm","pip"):
             if spec.get(key):
                 print("  "+key,", ".join(spec[key]))
@@ -368,7 +370,9 @@ def main():
         picked["modules"][o.name]=check(o.name,json.loads(guided.read_input()))
     elif o.name and o.name not in catalog():
         sys.exit("list로 모듈 이름을 확인하세요.")
-    if o.action in ("on","install") and o.name in picked["modules"] and o.digest!=digest(catalog()[o.name])[:12]:
+    # 승인할 내용은 한 번만 읽어 확인값을 비교한 그대로 기록합니다.
+    shown={name:digest(spec) for name,spec in catalog().items()}
+    if o.action in ("on","install") and o.name in picked["modules"] and o.digest!=shown.get(o.name):
         sys.exit("회사가 바꾼 모듈입니다. list의 내용을 보여 주고 허가를 받은 뒤 --digest에 확인값을 붙이세요.")
     if o.action=="reset":
         picked["modules"].pop(o.name,None)
@@ -382,7 +386,10 @@ def main():
     names=[o.name] if o.name else list(active)
     if o.action!="off":
         rows=active if o.name else bundled()
-        guided.grant_modules({name:digest(rows[name]) for name in names if name in rows})
+        agreed={name:digest(rows[name]) for name in names if name in rows}
+        if o.action in ("on","install") and o.name:
+            agreed={o.name:shown[o.name]}
+        guided.grant_modules(agreed)
     failed=sync(names)
     if failed:
         sys.exit("재확인할 모듈 · "+", ".join(failed))
