@@ -114,6 +114,33 @@ print("확인")
     assert result.returncode==0,result.stderr
 
 
+def verify_korean_search(root):
+    """Crow가 색인하지 않는 두 글자 낱말과 조사가 다른 문장으로도 승인 사본을 찾는지 봅니다."""
+    code="""
+import guided, engines
+guided.console()
+source=engines.ROOT/"memory-approved"
+source.mkdir(exist_ok=True)
+assert not list(source.glob("*.md"))
+rows={"반품 기준.md":"# 반품 기준\\n\\n고객 반품은 수령 후 7일 안에 접수합니다.\\n",
+      "휴무 안내.md":"# 휴무 안내\\n\\n매장은 매주 월요일에 쉽니다.\\n"}
+try:
+    for name,text in rows.items():
+        (source/name).write_text(text,encoding="utf8")
+    for query,name in (("반품","반품 기준.md 1행"),("고객 반품","반품 기준.md 3행"),
+                       ("반품을 며칠 안에 접수하나요","반품 기준.md 3행"),("월요일 휴무","휴무 안내.md")):
+        found=engines.korean_matches(query).splitlines()
+        assert len(found)>1 and found[1].startswith(name),(query,found)
+    assert engines.korean_matches("계약금")==""
+finally:
+    for name in rows:
+        (source/name).unlink(missing_ok=True)
+print("확인")
+"""
+    result=subprocess.run([sys.executable,"-c",code],cwd=root,capture_output=True,encoding="utf8")
+    assert result.returncode==0,result.stderr
+
+
 def verify_distillation(root):
     def run(*args,data="",ok=True):
         p=subprocess.run([sys.executable,"distill.py",*args],cwd=root,text=True,
@@ -272,6 +299,7 @@ def verify():
         assert doc.read_bytes()==(d/"GUIDE.txt").read_bytes()
         invoke(d,"connect","--approved","map",success=False)
         assert doc.as_uri() not in (d/"wiki/자료 지도.md").read_text(encoding="utf8")
+        verify_korean_search(d)
         verify_distillation(d)
         # 자료 연결 승인이 없으면 안내와 함께 멈춰야 합니다.
         refused=subprocess.run([sys.executable,"setup.py","drive","bind","onedrive"],cwd=d,capture_output=True,encoding="utf8")

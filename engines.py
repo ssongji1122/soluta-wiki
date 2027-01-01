@@ -1,15 +1,18 @@
 """회사 전용 설치 경로와 승인된 도구의 실행 범위를 관리합니다."""
 import argparse
+from collections import Counter
 from contextlib import contextmanager
 import hashlib
 import tempfile
 import re
 import json
+import math
 import os
 from pathlib import Path
 import shutil
 import subprocess
 import sys
+import unicodedata
 
 import guided
 
@@ -391,6 +394,38 @@ def inspect_vault():
     engine("graphify",str(local(ROOT/"wiki")),str(local(TOOLS/"owner-graph.json")))
 
 
+def korean_units(text):
+    """한글은 두 글자씩, 영문과 숫자는 낱말로 나눕니다. 조사가 붙거나 띄어쓰기가 달라도 겹치는 부분을 찾습니다."""
+    units=[]
+    for word in re.findall(r"[가-힣]+|[a-z0-9]+",unicodedata.normalize("NFKC",text).lower()):
+        if word[0]>="가" and len(word)>1:
+            units+=[word[i:i+2] for i in range(len(word)-1)]
+        else:
+            units.append(word)
+    return units
+
+
+def korean_matches(query):
+    """승인 사본을 한글 두 글자 단위의 BM25로 정렬합니다. Crow는 두 글자 낱말을 색인하지 않습니다."""
+    source,_=approved_source()
+    texts={path.name:path.read_text(encoding="utf-8-sig") for path in sorted(source.glob("*.md"))}
+    docs={name:Counter(korean_units(text)) for name,text in texts.items()}
+    sizes={name:sum(count.values()) for name,count in docs.items()}
+    average=sum(sizes.values())/len(sizes) or 1
+    spread=Counter(unit for count in docs.values() for unit in count)
+    wanted={unit:math.log(1+(len(docs)-spread[unit]+0.5)/(spread[unit]+0.5))
+            for unit in sorted(set(korean_units(query))) if spread[unit]}
+    scores={name:sum(weight*count[unit]*2.2/(count[unit]+1.2*(0.25+0.75*sizes[name]/average))
+                     for unit,weight in wanted.items()) for name,count in docs.items()}
+    rows=[]
+    for name in sorted((name for name in scores if scores[name]>0),key=lambda name:(-scores[name],name))[:5]:
+        lines=[(sum(wanted.get(unit,0) for unit in set(korean_units(line))),-number,line)
+               for number,line in enumerate(texts[name].splitlines(),1)]
+        _,number,line=max(lines)
+        rows.append(f"{name} {-number}행 · {line.strip()[:180]}")
+    return "한글 검색 후보 · 질문에 맞는 내용인지 원문에서 확인\n"+"\n".join(rows)+"\n" if rows else ""
+
+
 def direct_matches(query):
     source,_=approved_source()
     rows=[]
@@ -436,7 +471,9 @@ def main():
         verify(o.name)
         if store(o.name) is None or store(o.name).name!=approved_source()[1]:
             sys.exit("원본이 바뀌어 이전 검색 결과를 보류합니다.")
-        result=engine(o.name,"search",o.query,*(["--no-external"] if o.name=="crow" else []),capture=True)
+        result=korean_matches(o.query) if o.name=="crow" and re.search("[가-힣]",o.query) else ""
+        if not result:
+            result=engine(o.name,"search",o.query,*(["--no-external"] if o.name=="crow" else []),capture=True)
         if o.name=="crow" and not result.strip():
             result=direct_matches(o.query)
         current=store(o.name)
