@@ -128,6 +128,10 @@ try{
   assert.ok(mine.args.includes('--safe-mode')&&mine.args.includes('--restricted')&&mine.args.includes('dontAsk'))
   assert.ok(!mine.args.includes('--bare')&&!mine.args.includes('--max-budget-usd'))
   assert.ok(!mine.env.includes('ANTHROPIC_API_KEY')&&!mine.env.some(k=>k.startsWith('SLACK')))
+  await put('worker.json',{...login,dailyJobs:1});clock=new Date('2027-08-10T00:00:00Z')
+  await run(call());const used=calls
+  assert.match((await run(call())).at(-1).text,/건수를 모두/);assert.equal(calls,used)
+  await put('worker.json',login)
   let waits=0;pause=async()=>{if(++waits===2)extra.LIMIT_OVER='1'}
   const late=await run(call(STAFF,ROOM,'한도 시험'))
   assert.equal(waits,2);assert.equal(late.filter(m=>m.text.includes('한도에 걸렸습니다')).length,1);assert.equal(late.length,3)
@@ -140,7 +144,7 @@ try{
   assert.equal(pieces('<!channel> 확인')[0],'&lt;!channel&gt; 확인')
   assert.equal(pieces('가'.repeat(20000)).length,5)
   assert.match((await check(base,launch)).text,/시험 직원/)
-  for(const bad of [{claude:'claude'},{perJobUsd:0},{perJobUsd:2},{channels:{[ROOM]:['없음']}},{folders:{team:['상대/경로']}},{name:''},{billing:'무료'}]){
+  for(const bad of [{claude:'claude'},{perJobUsd:0},{perJobUsd:2},{channels:{[ROOM]:['없음']}},{folders:{team:['상대/경로']}},{name:''},{billing:'무료'},{billing:undefined},{dailyJobs:0}]){
     await put('worker.json',{...config,...bad});await assert.rejects(settings(base),undefined,JSON.stringify(bad))
   }
   for(const folder of [box,base])await assert.rejects(snapshot(base,{folders:{team:[folder]}},['team'],join(box,'out')),/비서 프로그램/)

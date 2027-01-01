@@ -25,8 +25,10 @@ export async function settings(base){
   if(!text(c.claude,500)||!isAbsolute(c.claude))throw Error('claude에는 실행 파일의 전체 경로를 적으세요.')
   if(!/^[a-z0-9][a-z0-9.-]{0,60}$/.test(c.model??''))throw Error('model을 확인하세요.')
   // 기본은 이 컴퓨터에 로그인된 Claude입니다. api를 고르면 회사 API 키를 쓰고 금액 한도를 지킵니다.
+  if(c.billing===undefined&&(c.perJobUsd!==undefined||c.monthlyUsd!==undefined))throw Error('금액 한도를 쓰려면 billing에 api를 적으세요. 로그인 방식에서는 금액 한도가 작동하지 않습니다.')
   if(!['login','api'].includes(c.billing??='login'))throw Error('billing에는 login 또는 api를 적으세요.')
   if(c.billing==='api'&&(!money(c.perJobUsd)||!money(c.monthlyUsd)||c.perJobUsd>c.monthlyUsd))throw Error('한 건 한도와 월 한도를 달러로 적으세요.')
+  if(!Number.isInteger(c.dailyJobs??=50)||c.dailyJobs<1)throw Error('dailyJobs에는 하루에 처리할 건수를 적으세요.')
   const lists=(o,key,item)=>o&&typeof o==='object'&&!Array.isArray(o)&&Object.keys(o).length&&
     Object.entries(o).every(([k,v])=>key.test(k)&&Array.isArray(v)&&v.length&&v.every(item))
   if(!lists(c.folders,groupName,v=>typeof v==='string'&&isAbsolute(v)))throw Error('folders에 그룹별 폴더의 전체 경로를 적으세요.')
@@ -173,6 +175,11 @@ export async function createWorker({base,policy,grants,slack,bot,key=process.env
     if(api&&!key)return say(at,'설정이 바뀌어 비서를 다시 켜야 합니다. 관리자에게 알려 주세요.')
     const month=now().toISOString().slice(0,7),spent=state.spend[month]??0
     if(api&&spent+config.perJobUsd>config.monthlyUsd)return say(at,'이번 달 사용 한도에 도달해 처리하지 않았습니다. 관리자에게 확인해 주세요.')
+    const day=now().toISOString().slice(0,10)
+    if(state.day?.date!==day)state.day={date:day,jobs:0}
+    if(state.day.jobs>=config.dailyJobs)return say(at,'오늘 처리할 수 있는 건수를 모두 썼습니다. 관리자에게 확인해 주세요.')
+    state.day.jobs++
+    await save()
     const box=await mkdtemp(join(await realpath(tmpdir()),'company-wiki-'))
     try{
       const cwd=join(box,'wiki')
@@ -250,6 +257,6 @@ export async function check(base,launch=spawn){
     try{counts.push(group+' '+await snapshot(base,config,[group],join(box,'wiki'))+'개')}
     finally{await rm(box,{recursive:true,force:true})}
   }
-  const text=`일하는 직원 「${config.name}」. 읽을 파일 ${counts.join(', ')}. 채널 ${Object.keys(config.channels).length}곳. ${config.billing==='api'?`API 키 사용, 한 건 ${config.perJobUsd}달러, 한 달 ${config.monthlyUsd}달러까지.`:'이 컴퓨터에 로그인된 Claude 사용.'}`
+  const text=`일하는 직원 「${config.name}」. 읽을 파일 ${counts.join(', ')}. 채널 ${Object.keys(config.channels).length}곳. 하루 ${config.dailyJobs}건까지. ${config.billing==='api'?`API 키 사용, 한 건 ${config.perJobUsd}달러, 한 달 ${config.monthlyUsd}달러까지.`:'이 컴퓨터에 로그인된 Claude 사용.'}`
   return {text,groups:Object.keys(config.folders)}
 }
