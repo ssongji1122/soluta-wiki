@@ -1,0 +1,58 @@
+{
+  "design": {
+    "label": "디자인",
+    "use": "웹 화면을 만들고 점검합니다.",
+    "repo": "pbakaus/impeccable",
+    "version": "4.13.20",
+    "commit": "d2467a4db581015a38ace64c73ed188ce4e1fd00",
+    "license": "Apache-2.0",
+    "before": "2026-12-24",
+    "skills": {
+      ".claude": [".claude/skills/impeccable"],
+      ".agents": [".agents/skills/impeccable"]
+    },
+    "binary": {
+      "to": "scripts/bin",
+      "url": "https://github.com/pbakaus/impeccable/releases/download/engine-v0.1.55/",
+      "sha256": {
+        "darwin-arm64/impeccable": ["impeccable-darwin-arm64", "2c3042a8ec4323a961a10d389292af8ef33b1daf6fea481385dc557965944d1e"],
+        "darwin-x64/impeccable": ["impeccable-darwin-x64", "ab1ac8b8ab936e70e437d9a2481fdce9aac84859c6172e141fa64fd9072a61af"],
+        "linux-arm64/impeccable": ["impeccable-linux-arm64", "0f10c0d601c03a673aef0659578a238e6464abbcb89ae6893d8212e4b5e961b7"],
+        "linux-x64/impeccable": ["impeccable-linux-x64", "54f0abcb38e1c05e61af8374ecec9bb9e44138f7f7defa1b63d9ebec0669c295"],
+        "windows-x64/impeccable.exe": ["impeccable-windows-x64.exe", "bc89110b0b6667b989c73ceb54d4239521c771fc9e3e8dcc9d8e1a41f8bb5fa7"]
+      }
+    }
+  },
+  "korean-docs": {
+    "label": "한글 서류",
+    "use": "HWP, HWPX, PDF, 오피스 문서를 읽고 HWPX 문서를 만듭니다.",
+    "repo": "chrisryugj/kordoc",
+    "version": "4.26.9",
+    "commit": "918bb146cd031b0566f7c4fb298549ecd6a90cab",
+    "license": "MIT",
+    "before": "2026-12-24",
+    "skills": {
+      ".claude": ["plugins/kordoc/skills/kordoc"],
+      ".agents": ["plugins/codex/kordoc/skills/kordoc"]
+    },
+    "npm": ["kordoc@4.26.9"],
+    "offline": true
+  },
+  "office-docs": {
+    "label": "오피스 서류",
+    "use": "워드, 엑셀, 파워포인트, PDF 문서를 만들고 고칩니다.",
+    "repo": "anthropics/skills",
+    "version": "2026-12-22",
+    "commit": "719bc4d770751e89b8937629f83a2f87bcdef070",
+    "license": "Apache-2.0",
+    "before": "2026-12-24",
+    "skills": {
+      ".claude": ["skills/docx", "skills/xlsx", "skills/pptx", "skills/pdf"],
+      ".agents": ["skills/docx", "skills/xlsx", "skills/pptx", "skills/pdf"]
+    },
+    "npm": ["docx@9.20.0", "pptxgenjs@4.0.1"],
+    "pip": ["openpyxl==3.1.5", "pandas==3.1.2", "lxml==6.2.1", "defusedxml==0.7.1", "python-pptx==1.0.2",
+            "pillow==13.0.0", "pypdf==7.4.2", "pdfplumber==0.11.11", "reportlab==5.2.0", "pdf2image==1.17.1"],
+    "programs": {"soffice": "LibreOffice", "pandoc": "pandoc", "pdftoppm": "Poppler"}
+  }
+}

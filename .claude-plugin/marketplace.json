@@ -1,0 +1,26 @@
+{
+  "name": "ax",
+  "owner": {
+    "name": "studio.soluta"
+  },
+  "metadata": {
+    "description": "회사의 AI 업무 환경을 처음부터 안내하는 AX 전환 모듈 묶음"
+  },
+  "plugins": [
+    {
+      "name": "ax-core",
+      "source": "./plugins/ax-core",
+      "description": "시작, 상태, 이어 가기. 상담은 회사 위키로 이어집니다"
+    },
+    {
+      "name": "soluta-wiki",
+      "source": "./",
+      "description": "회사별 업무 상담과 위키 설치, 검색과 인계"
+    },
+    {
+      "name": "ax-security",
+      "source": "./plugins/ax-security",
+      "description": "데이터베이스 보안 안내와 점검, 키 커밋 차단"
+    }
+  ]
+}

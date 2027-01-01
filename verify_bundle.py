@@ -19,7 +19,7 @@ def invoke(root, *args, text="", success=True):
 
 RELEASED = "7bbc3ac411ad93e76b986cf0eac4c72aa5b76513"
 # main에 공개했던 나머지 버전입니다. 새로 공개할 때마다 추가합니다.
-OLDER = ("e738db211c3d75bb5158e160d1db859d1df0b20f","95c3bb8d65729bba9f96fab91629a1fdb4941915","10a28c95e4e094de4f79646f5c237c59878be4b6","7447de69deba68b7d4e9d4bbf20ef20a2514ec50","932617ef20f401fafdb418344a0a084a2dd9ad32","6ca9d97b70fa286899523e04f35a0786ccfd7a75","e744a6f69bea95d1338f30f10ab63b094c95c2db","121fb636286d18422fd47136abfd731794d0136a","9e002cca6d19a33af98c5d05aa85063bda54ba21")
+OLDER = ("e738db211c3d75bb5158e160d1db859d1df0b20f","95c3bb8d65729bba9f96fab91629a1fdb4941915","10a28c95e4e094de4f79646f5c237c59878be4b6","7447de69deba68b7d4e9d4bbf20ef20a2514ec50","932617ef20f401fafdb418344a0a084a2dd9ad32","6ca9d97b70fa286899523e04f35a0786ccfd7a75","e744a6f69bea95d1338f30f10ab63b094c95c2db","121fb636286d18422fd47136abfd731794d0136a","9e002cca6d19a33af98c5d05aa85063bda54ba21","483b4d6bec16e99dfa1d56b7e3333270188d1033","aff934834f0ec68f27840d2d6f6d8f53effd5c5b","5bfcd48b3a059fa37fe81c54e2567a8f6bcba40b","f261e2f0b4293c8f94ee4388bcc94042b5826ec2")
 
 
 def verify_update(tmp):
@@ -44,7 +44,7 @@ def verify_update(tmp):
         progress=(root/"progress.json").read_bytes()
         result=update(root)
         assert result.returncode==0,result.stderr
-        for name in ("setup.py","engines.py","guided.py","drive.py","distill.py","Company-Wiki/assistant.mjs","Company-Wiki/worker.mjs","Company-Wiki/mac.mjs"):
+        for name in ("setup.py","engines.py","guided.py","drive.py","distill.py","modules.py","modules.json","Company-Wiki/assistant.mjs","Company-Wiki/worker.mjs","Company-Wiki/mac.mjs"):
             assert (root/name).read_bytes()==(BASE/name).read_bytes(),name
         assert (root/"progress.json").read_bytes()==progress
         assert "이전 승인이 끝났습니다" in invoke(root,"doctor")
@@ -67,6 +67,21 @@ def verify_update(tmp):
     edited=root/"guided.py"
     edited.write_bytes(edited.read_bytes()+b"# edited\n")
     assert update(root).returncode!=0 and edited.read_bytes().endswith(b"# edited\n")
+
+
+def verify_quick(root):
+    """짧은 상담은 일곱 가지만 묻고, 나머지를 기록하지 않은 채 전체 점검에서 이어져야 합니다."""
+    asked=("goal","work","pain","scope","owner","review","measure")
+    shown=invoke(root,"next","--quick")
+    for number,key in enumerate(asked):
+        assert f"짧은 상담 {number}/7" in shown and f"\n{key} " in shown,(key,shown)
+        shown=invoke(root,"record",key,"보류" if key=="pain" else "확인","담당","--quick",text="답")
+    assert "짧은 상담을 마쳤습니다" in shown
+    progress=json.loads((root/"progress.json").read_text(encoding="utf8"))
+    assert set(progress)==set(asked) and progress["pain"]["status"]=="보류"
+    assert "\nauto " in invoke(root,"next")
+    assert "짧은 상담을 마쳤습니다" in invoke(root,"interview","--quick")
+    assert json.loads((root/"progress.json").read_text(encoding="utf8"))==progress
 
 
 def verify_skills(root):
@@ -112,6 +127,93 @@ print("확인")
     result=subprocess.run([sys.executable,"-c",code],cwd=root,capture_output=True,encoding="utf8",
                           env={**os.environ,"GITHUB_TOKEN":"fake"})
     assert result.returncode==0,result.stderr
+
+
+def verify_modules(root):
+    """내려받지 않고 모듈의 승인, 켜기, 끄기, 교체와 직접 고친 스킬의 보존을 봅니다."""
+    code="""
+import copy, json, guided, modules
+guided.console()
+def fake(name,spec):
+    for paths in spec["skills"].values():
+        for path in paths:
+            folder=modules.source(name,spec,path)
+            folder.mkdir(parents=True,exist_ok=True)
+            (folder/"SKILL.md").write_text(spec["version"],encoding="utf8")
+def refuse(name,spec):
+    raise ValueError("시험용 실패")
+modules.checkout=fake
+modules.binary=modules.packages=lambda name,spec:None
+original=modules.CATALOG.read_bytes()
+spec=modules.catalog()["design"]
+skill=modules.ROOT/".claude"/"skills"/"impeccable"/"SKILL.md"
+# 승인 전에는 설치하지 않고, 고른 모듈만 승인합니다.
+assert modules.sync()==[] and not skill.exists()
+guided.grant_modules({"design":modules.digest(spec)})
+assert modules.sync()==[] and skill.read_text(encoding="utf8")==spec["version"]
+assert set(modules.links())=={"design"}
+# 버전이 바뀌면 다시 승인받을 때까지 이전 연결을 유지합니다.
+new=copy.deepcopy(spec)
+new["version"]="9.9.9"
+def choose(off,rows):
+    guided.write_json(modules.CHOICE,dict(off=off,modules=rows))
+choose([],{"design":new})
+modules.sync()
+assert skill.read_text(encoding="utf8")==spec["version"]
+guided.grant_modules({"design":modules.digest(new)})
+modules.checkout=refuse
+assert modules.sync()==["design"] and skill.read_text(encoding="utf8")==spec["version"]
+modules.checkout=fake
+assert modules.sync()==[] and skill.read_text(encoding="utf8")=="9.9.9"
+choose(["design"],{})
+modules.sync()
+assert not skill.exists() and not modules.links()
+# 직접 만든 같은 이름의 스킬은 덮어쓰지 않습니다.
+skill.parent.mkdir()
+skill.write_text("회사 스킬",encoding="utf8")
+choose([],{})
+guided.grant_modules({"design":modules.digest(spec)})
+assert modules.sync()==["design"] and skill.read_text(encoding="utf8")=="회사 스킬"
+assert modules.CATALOG.read_bytes()==original
+for url in ("https://github.com/pbakaus/impeccable/releases/download/v1/\\x1b[2K","https://github.com/pbakaus/impeccable/releases/download/../x/"):
+    bad=copy.deepcopy(spec)
+    bad["binary"]["url"]=url
+    try:
+        modules.check("design",bad)
+    except ValueError:
+        continue
+    raise SystemExit("잘못된 실행 파일 주소를 통과시켰습니다.")
+for key,value in (("repo","https://example.com/x"),("commit","main"),("npm",["docx"]),("pip",["lxml>=1"]),
+                  ("skills",{".claude":["../x"]}),("run","x"),("license","")):
+    bad=copy.deepcopy(spec)
+    bad[key]=value
+    try:
+        modules.check("design",bad)
+    except ValueError:
+        continue
+    raise SystemExit(key+" 항목의 잘못된 값을 통과시켰습니다.")
+# 묶음 승인에는 회사가 바꾼 모듈이 들어가지 않습니다.
+choose([],{"design":new})
+guided.revoke()
+guided.grant("modules")
+assert set(guided.modules_allowed())=={"korean-docs","office-docs"}
+# 현재 폴더에 있는 같은 이름의 파일은 실행하지 않습니다.
+import os
+from pathlib import Path
+trap=Path("kordoc.cmd" if guided.WINDOWS else "kordoc")
+trap.write_text("exit 1",encoding="utf8")
+trap.chmod(0o755)
+assert modules.engines.program("kordoc",os.pathsep.join(["",".",str(modules.ROOT/"raw-none")])) is None
+assert modules.engines.program("kordoc",str(modules.ROOT))
+trap.unlink()
+guided.grant("install")
+assert guided.modules_allowed() and "modules" not in guided.allowed()
+guided.revoke()
+assert not guided.modules_allowed()
+print("확인")
+"""
+    result=subprocess.run([sys.executable,"-c",code],cwd=root,capture_output=True,encoding="utf8")
+    assert result.returncode==0,result.stdout+result.stderr
 
 
 def verify_korean_search(root):
@@ -169,6 +271,14 @@ def verify_distillation(root):
 
 
 def verify():
+    # 버전 번호가 같으면 플러그인으로 설치한 회사가 새 내용을 받지 못합니다.
+    versions={json.loads((BASE/name).read_text(encoding="utf8"))["version"] for name in
+              ("package.json",".claude-plugin/plugin.json",".codex-plugin/plugin.json")}
+    assert len(versions)==1,versions
+    market=json.loads((BASE/".claude-plugin/marketplace.json").read_text(encoding="utf8"))
+    for item in market["plugins"]:
+        spec=json.loads((BASE/item["source"]/".claude-plugin/plugin.json").read_text(encoding="utf8"))
+        assert spec["name"]==item["name"],item
     readme=(BASE/"README.md").read_text(encoding="utf8")
     skill=(BASE/"SKILL.md").read_text(encoding="utf8")
     for heading in ("설치할 때 유지할 구조","회사 위키 구조도","구조도를 읽는 법","설치를 맡은 AI가 진행할 순서"):
@@ -240,7 +350,7 @@ def verify():
         invoke(b,"interview",text="해당없음\n/끝\n")
         assert json.loads((b/"progress.json").read_text(encoding="utf8"))["goal"]["status"]=="해당없음"
         assert not (b/".tools").exists()
-        for tool in ("soluta-llm-wiki","soluta-crow","soluta-graphify","soluta-brand","soluta-slack","work-footer"):
+        for tool in ("soluta-llm-wiki","soluta-crow","soluta-graphify","soluta-brand","soluta-modules","soluta-slack","work-footer"):
             for host in (".agents",".claude"):
                 assert (a/host/"skills"/tool/"SKILL.md").read_bytes()==(BASE/"skills"/tool/"SKILL.md").read_bytes()
         c=Path(tmp,"resume")
@@ -311,6 +421,14 @@ def verify():
         e=Path(tmp,"스킬 시험")
         invoke(BASE,"init",str(e))
         verify_skills(e)
+        f=Path(tmp,"짧은 상담")
+        invoke(BASE,"init",str(f))
+        verify_quick(f)
+        g=Path(tmp,"짧은 터미널 상담")
+        invoke(BASE,"init",str(g))
+        assert "짧은 상담을 마쳤습니다" in invoke(g,"interview","--quick",text="답\n"*7)
+        assert len(json.loads((g/"progress.json").read_text(encoding="utf8")))==7
+        verify_modules(e)
         verify_update(tmp)
         empty=Path(tmp,"start")
         empty.mkdir()

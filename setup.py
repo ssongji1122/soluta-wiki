@@ -135,7 +135,20 @@ def show_task(key,items):
     print(key, items[key],flush=True)
 
 
-def show(all_rows=False):
+# 처음 만난 날에는 이 일곱 가지만 묻습니다. 나머지는 지우지 않고 미진행으로 둡니다.
+QUICK = ("goal","work","pain","scope","owner","review","measure")
+
+
+def quick_left():
+    return [k for k in QUICK if k not in state]
+
+
+def quick_end(items):
+    left=sum(state.get(k,{}).get("status") not in ("확인","해당없음") for k in items)
+    print("짧은 상담을 마쳤습니다. 전체 점검에는",left,"개가 남았습니다. 이어갈 때는 --quick 없이 진행하세요.")
+
+
+def show(all_rows=False, quick=False):
     items=steps()
     remaining=[]
     new=[]
@@ -159,6 +172,13 @@ def show(all_rows=False):
     if material:
         print(material[0],"자료가 준비되어 연결을 확인합니다.")
         show_task(material[1],items)
+    elif quick:
+        left=quick_left()
+        if left:
+            print(f"짧은 상담 {len(QUICK)-len(left)}/{len(QUICK)}")
+            print(left[0],items[left[0]])
+        else:
+            quick_end(items)
     elif new:
         show_task(new[0],items)
     elif remaining:
@@ -246,6 +266,12 @@ def advance(retry=False, apps_only=False, verify_existing=False):
         if previous.get("status")!=status or previous.get("note")!=note:
             record(key,status,"설치 도구",note,False)
         print(key,status,note,flush=True)
+    if (retry or verify_existing) and "modules" in allowed and not apps_only:
+        import modules
+        try:
+            modules.sync()
+        except (OSError,ValueError) as exc:
+            print("모듈 보류",str(exc)[:180],flush=True)
 
 
 def refresh_apps():
@@ -258,7 +284,7 @@ def refresh_apps():
             print(guided.app_present(app) or app+" 설치 확인 대기")
 
 
-def interview():
+def interview(quick=False):
     advance(verify_existing=True)
     print("이 회사 폴더의 진행 기록에 답을 저장합니다. 비밀과 실명은 입력하지 마세요.")
     print("건너뛰려면 엔터, 현재 기록으로 마치려면 /끝, 답을 바꾸려면 /수정 항목ID를 입력하세요.")
@@ -278,18 +304,21 @@ def interview():
             save()
             break
     override=None
-    revisit = all(key in state for key in steps())
+    revisit = not quick and all(key in state for key in steps())
     seen = set()
     while True:
         items=steps()
         ready=next((k for _,k in guided.priority(state) if k not in seen),None)
-        key=override or ready or next((k for k in items if k not in state),None)
+        key=override or ready or next((k for k in (QUICK if quick else items) if k not in state),None)
         override=None
         if not key and revisit:
             key=next((k for k in items if k not in seen and
                       state[k]["status"] not in ("확인","해당없음")),None)
         if not key:
-            show(True)
+            if quick:
+                quick_end(items)
+            else:
+                show(True)
             return
         show_task(key,items)
         if key in state:
@@ -473,6 +502,9 @@ def find(query):
 if __name__=="__main__":
     args=sys.argv[1:] or ["next"]
     cmd=args[0]
+    quick=args[-1]=="--quick" and cmd in ("next","record","interview")
+    if quick:
+        args.pop()
     if cmd=="init" and len(args)==2:
         target=(BASE / args[1]).resolve()
         if target==ROOT or ROOT in target.parents or any((p/".git").exists() for p in (target,*target.parents)):
@@ -480,7 +512,7 @@ if __name__=="__main__":
         if target.exists() and (not target.is_dir() or any(target.iterdir())):
             sys.exit("기존 자료를 보존합니다. 빈 폴더를 선택하세요.")
         target.mkdir(mode=0o700,parents=True,exist_ok=True)
-        paths=["README.md","AGENTS.md","CLAUDE.md","START.txt","GUIDE.txt","setup.py","engines.py","relations.py","guided.py","drive.py","distill.py","SKILL.md",
+        paths=["README.md","AGENTS.md","CLAUDE.md","START.txt","GUIDE.txt","setup.py","engines.py","relations.py","guided.py","drive.py","distill.py","modules.py","modules.json","SKILL.md",
                ".agents/skills/soluta-wiki/SKILL.md",".claude/skills/soluta-wiki/SKILL.md"]
         paths += ["skills/"+name+"/SKILL.md" for name in guided.EXTRA_SKILLS]
         paths+=["Company-Wiki/"+n for n in ("START.md","COURSE.md","assistant.mjs","worker.mjs","drive.mjs","mac.mjs","manifest.json")]
@@ -583,7 +615,7 @@ if __name__=="__main__":
             save()
         show(len(args)==1 or args[1]=="list")
     elif cmd=="interview":
-        interview()
+        interview(quick)
     elif cmd=="install":
         install()
     elif cmd=="doctor":
@@ -601,11 +633,11 @@ if __name__=="__main__":
         guided.company()
         record(*args[1:],display=False)
         advance()
-        show()
+        show(quick=quick)
     elif cmd in ("next","list"):
         if cmd=="next" and (ROOT/"SCOPE.md").is_file():
             advance()
-        show(cmd=="list")
+        show(cmd=="list",quick)
     elif cmd=="lint":
         guided.company()
         from relations import scan
