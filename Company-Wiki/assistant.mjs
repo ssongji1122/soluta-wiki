@@ -1,7 +1,7 @@
 import {current} from './drive.mjs'
-import { readFile, lstat } from 'node:fs/promises';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-import { join, resolve } from 'node:path';
+import { readFile, lstat, realpath } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
 const root = fileURLToPath(new URL('.',import.meta.url));
@@ -145,7 +145,8 @@ export async function listen(){
   }
 }
 
-if(process.argv[1]&&pathToFileURL(resolve(process.argv[1])).href===import.meta.url){
+// 바로가기 경로로 실행해도 같은 파일로 봅니다.
+if(process.argv[1]&&await realpath(process.argv[1]).catch(()=>'')===await realpath(fileURLToPath(import.meta.url))){
   try{
     const config=await policy();
     if(process.argv[2]==='start')await listen();

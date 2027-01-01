@@ -1,6 +1,6 @@
 // 실제 슬랙과 유료 AI 없이 일하는 직원의 차단과 기록을 검사합니다.
 import assert from 'node:assert/strict'
-import {spawn} from 'node:child_process'
+import {spawn,spawnSync} from 'node:child_process'
 import {mkdtemp,mkdir,writeFile,readFile,realpath,rm,symlink,readdir} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
@@ -152,6 +152,10 @@ try{
     await symlink(owner,join(box,'link'))
     await assert.rejects(snapshot(base,{folders:{team:[join(box,'link')]}},['team'],join(box,'out')),/실제 폴더/)
   }
+  // 바로가기 경로에서 점검해도 말없이 끝나지 않습니다.
+  await symlink(fileURLToPath(new URL('./Company-Wiki',import.meta.url)),join(box,'shortcut'),'junction')
+  const direct=spawnSync(process.execPath,[join(box,'shortcut','assistant.mjs'),'check'],{encoding:'utf8'})
+  assert.equal(direct.status,1);assert.match(direct.stderr,/워크스페이스 ID/)
   // worker.json이 없으면 기존 비서만 켜지고, 승인 문답이 없는 그룹은 자료 없음으로 답합니다.
   await rm(join(base,'worker.json'));assert.equal(await open(),null)
   const user={id:STAFF,team_id:T,deleted:false,is_bot:false,is_restricted:false,is_ultra_restricted:false}
