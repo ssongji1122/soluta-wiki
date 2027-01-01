@@ -7,6 +7,8 @@ import {createHash} from 'node:crypto'
 import {mkdtemp,mkdir,writeFile,rm,realpath} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
+import processes from 'node:child_process'
+import {selected} from '../Company-Wiki/hybrid.mjs'
 import {lookup} from '../Company-Wiki/assistant.mjs'
 
 const answer='기본 노트의 이름과 연결 순서를 유지합니다.'
@@ -98,4 +100,91 @@ test('잘못된 벡터는 보류하고 기본 검색은 모델을 사용하지 �
   await save()
   assert.match(await ask(answer),/출처 ·/)
   assert.equal(calls.length,1)
+})
+
+function claude(t, onSelect=async()=>{}, result='1'){
+  const sent=[]
+  t.mock.method(processes,'execFile',(exe,args,opts,done)=>{
+    const stdin=new EventEmitter()
+    stdin.end=async input=>{
+      if(args[0]==='auth'){
+        done(null,JSON.stringify({loggedIn:true,authMethod:'claude.ai',apiProvider:'firstParty',subscriptionType:'pro'}))
+      }else{
+        sent.push({exe,args,env:opts.env,data:JSON.parse(input)})
+        await onSelect()
+        done(null,JSON.stringify({result}))
+      }
+    }
+    return {stdin}
+  })
+  return sent
+}
+
+test('결합 검색은 승인한 후보 세 건만 전송하고 번호에 해당하는 원문을 반환합니다',async t=>{
+  const {ask,cfg,save,records}=await setup(t)
+  cfg.hybridGroup='owner'
+  await save()
+  await records([doc,{...doc,question:answer},{...doc,question:query+' '+answer},{...doc,question:answer+' '+query}])
+  model(t)
+  const sent=claude(t)
+  assert.match(await ask(),/출처 ·/)
+  assert.equal(sent.length,0)
+  assert.equal(await ask(answer.slice(0,-1)),answer+'\n\n출처 · '+doc.source)
+  assert.equal(sent.length,1)
+  const {data,args,env}=sent[0]
+  assert.equal(data.candidates.length,3)
+  assert.deepEqual(Object.keys(data.candidates[0]),['id','title','text'])
+  assert.equal(args[args.indexOf('--tools')+1],'')
+  assert.equal(env.ANTHROPIC_API_KEY,undefined)
+  assert.equal(env.SLACK_BOT_TOKEN,undefined)
+})
+
+test('적용 대상이 없는 질문은 제한 문장을 후보로 보내지 않습니다',async t=>{
+  const {ask,cfg,save,records}=await setup(t)
+  cfg.hybridGroup='owner'
+  await save()
+  await records([{...doc,requiredTerm:'기본 노트'}])
+  model(t)
+  const sent=claude(t)
+  assert.doesNotMatch(await ask('이름과 연결 순서'),/출처 ·/)
+  assert.equal(sent.length,0)
+  assert.match(await ask(answer),/출처 ·/)
+  assert.equal(sent.length,1)
+})
+
+test('후보가 나온 뒤 그룹 전송 승인을 취소하면 보내지 않습니다',async t=>{
+  const {ask,cfg,save}=await setup(t)
+  cfg.hybridGroup='owner'
+  await save()
+  model(t,async()=>{delete cfg.hybridGroup;await save()})
+  const sent=claude(t)
+  assert.doesNotMatch(await ask(answer),/출처 ·/)
+  assert.equal(sent.length,0)
+})
+
+test('Claude가 선택하는 동안 원문이 바뀌면 답변을 중단합니다',async t=>{
+  const {ask,cfg,save,note}=await setup(t)
+  cfg.hybridGroup='owner'
+  await save()
+  model(t)
+  const sent=claude(t,()=>writeFile(note,answer+'\n'))
+  assert.doesNotMatch(await ask(answer),/출처 ·/)
+  assert.equal(sent.length,1)
+})
+
+test('승인되지 않은 그룹은 로컬에서만 검색하고 비밀값이 있는 질문은 보내지 않습니다',async t=>{
+  const {ask,cfg,save}=await setup(t)
+  model(t)
+  const sent=claude(t)
+  cfg.hybridGroup='staff'
+  await save()
+  assert.match(await ask(answer),/출처 ·/)
+  cfg.hybridGroup='owner'
+  await save()
+  assert.doesNotMatch(await ask(answer+' 비밀번호'),/출처 ·/)
+  assert.equal(sent.length,0)
+})
+
+test('후보 밖의 번호나 모델이 직접 쓴 문장은 답으로 사용하지 않습니다',()=>{
+  for(const value of ['0','2','4','1 '+answer,'[1]',answer,''])assert.equal(selected(value,[doc]),null)
 })

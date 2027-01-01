@@ -1,3 +1,4 @@
+import {choose} from './hybrid.mjs'
 import {searchMeaning} from './semantic.mjs'
 import {createHash} from 'node:crypto';
 import {decision} from './decisions.mjs'
@@ -87,6 +88,15 @@ async function loadGroup(base,team,group,verified=false){
   }))).filter(Boolean);
 }
 
+export function applies(question,term){
+  const normalize=s=>s.normalize('NFKC').toLowerCase().replace(/\s+/gu,'')
+  return typeof term==='string' && !!normalize(term) && normalize(question).includes(normalize(term))
+}
+
+function sameRecord(a,b){
+  return ['source','question','answer','wikiNote','wikiDigest','wikiLine','driveFile','requiredTerm'].every(key=>a[key]===b[key])
+}
+
 export async function lookup(base,config,user,query){
   const groups=grants(config,user);
   if(groups.length && config.assistant && ["도움말","역할"].includes(query.trim())){
@@ -102,6 +112,7 @@ export async function lookup(base,config,user,query){
   const candidates=[];
   for(const group of new Set(groups)){
     for(const doc of await loadGroup(base,config.team,group,semantic)){
+      if(doc.requiredTerm!=null && !applies(question,doc.requiredTerm))continue
       if(semantic){entries.push({doc,group});continue}
       const words=terms(doc.question+' '+doc.answer);
       const score=keys.filter(k=>words.some(w=>w===k||w.startsWith(k))).length;
@@ -119,7 +130,21 @@ export async function lookup(base,config,user,query){
     const exact=entries.filter(({doc})=>doc.question.trim()===question)
     if(exact.length>1)return '자료가 여러 개입니다. 업무 이름이나 제품명을 추가해 주세요.'
     if(!exact.length && keys.length<2)return denied
-    const found=exact[0]??await searchMeaning([base,config.team,config.app],question,entries)
+    const group=config.hybridGroup
+    const hybrid=['owner','staff'].includes(group) && groups.includes(group)
+    const select=hybrid ? async shortlist=>{
+      if(shortlist.some(item=>item.group!==group))return null
+      const recheck=async()=>{
+        const current=await policy(base)
+        if(current.team!==config.team || current.app!==config.app || current.semanticSearch!==true ||
+           current.hybridGroup!==group || !grants(current,user).includes(group))return false
+        const docs=await loadGroup(base,current.team,group,true)
+        return shortlist.every(({doc})=>docs.some(row=>sameRecord(doc,row)))
+      }
+      return choose(base,question,shortlist,recheck)
+    } : undefined
+    const pool=hybrid ? entries.filter(item=>item.group===group) : entries
+    const found=exact[0]??await searchMeaning([base,config.team,config.app],question,pool,select)
     if(found?.error)return found.error
     if(!found)return denied
     candidates.push({...found,score:1})
@@ -130,9 +155,9 @@ export async function lookup(base,config,user,query){
   const {doc,group}=candidates[0];
   const fresh=await policy(base);
   if(fresh.team!==config.team||fresh.app!==config.app||!grants(fresh,user).includes(group))return denied;
-  if(semantic && fresh.semanticSearch!==true)return denied
+  if(semantic && (fresh.semanticSearch!==true || fresh.hybridGroup!==config.hybridGroup))return denied
   const latest=await loadGroup(base,fresh.team,group,semantic);
-  if(!latest.some(v=>v.source===doc.source&&v.question===doc.question&&v.answer===doc.answer))return denied;
+  if(!latest.some(v=>sameRecord(v,doc)))return denied;
   return doc.answer+'\n\n출처 · '+doc.source;
 }
 

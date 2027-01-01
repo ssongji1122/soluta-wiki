@@ -40,9 +40,10 @@ async function embed(input, signal) {
   return rows.map(normalize)
 }
 
-export async function searchMeaning(scope, query, entries) {
+export async function searchMeaning(scope, query, entries, select) {
   if (!entries.length || query.length > 300 || entries.length > maxEntries) return null
-  if (/비밀번호|인증키|토큰|연락처|금액|결제|가격|수강료|https?:|xox[baprs]-|sk-|@/i.test(query)) return null
+  if (/비밀번호|인증키|토큰|연락처|금액|가격|수강료|https?:|xox[baprs]-|sk-|@/i.test(query)) return null
+  if (!select && query.includes("결제")) return null
   const signal = AbortSignal.timeout(15000)
   const vectors = new Map()
   const rows = entries.map(({doc,group}) => {
@@ -67,6 +68,7 @@ export async function searchMeaning(scope, query, entries) {
     const ranked = rows.map(({key},i) => ({
       score:vectors.get(key).reduce((sum,x,j) => sum+x*needle[j],0), entry:entries[i]
     })).sort((a,b) => b.score-a.score)
+    if(select)return await select(ranked.slice(0,3).map(row=>row.entry))
     const [best,second] = ranked
     if (best.score < minScore || (second && best.score-second.score < minGap)) return null
     return best.entry

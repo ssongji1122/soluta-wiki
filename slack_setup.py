@@ -102,11 +102,13 @@ def configure(state):
 def run(args,state,record):
     guided.company()
     parser=argparse.ArgumentParser()
-    parser.add_argument("action",choices=["setup","account","member","remove","link","withdraw","status","semantic-on","semantic-off"])
+    parser.add_argument("action",choices=["setup","account","member","remove","link","withdraw","status","semantic-on","semantic-off","hybrid-on","hybrid-off"])
     parser.add_argument("--approved",action="store_true")
+    parser.add_argument("--allow-claude",action="store_true")
     parser.add_argument("--group",choices=["owner","staff"])
     parser.add_argument("--note")
     parser.add_argument("--line",type=int)
+    parser.add_argument("--requires-term")
     options=parser.parse_args(args)
     if options.action=="setup":
         for key,prompt in QUESTIONS.items():
@@ -123,6 +125,7 @@ def run(args,state,record):
         return
     if options.action=="status":
         cfg=read(BASE/"access.json")
+        print("Claude 후보 선택 그룹", cfg.get("hybridGroup") or "꺼짐")
         print("의미 검색", "켜짐" if cfg.get("semanticSearch") is True else "꺼짐")
         print("비서 설정", "준비" if profile(state) else "대기","· 등록 인원",len(cfg["members"]),"· Slack 실계정 검증은 별도입니다.")
         return
@@ -134,15 +137,32 @@ def run(args,state,record):
     cfg=read(BASE/"access.json")
     if not cfg.get("owner") or (options.action!="remove" and cfg.get("assistant")!=profile(state)):
         raise ValueError("설정이 달라졌습니다. 관리자와 계정 연결을 확인하세요.")
-    if options.action in ("semantic-on","semantic-off"):
-        enabled = options.action=="semantic-on"
+    if options.action=="hybrid-off":
+        cfg.pop("hybridGroup",None)
+        guided.write_json(local(BASE/"access.json"),cfg)
+        print("Claude 후보 선택을 껐습니다.")
+        return
+    if options.action in ("semantic-on","semantic-off","hybrid-on"):
+        hybrid = options.action=="hybrid-on"
+        if hybrid and (not options.allow_claude or not options.group):
+            raise ValueError("질문과 후보를 Claude에 보내려면 자료 그룹과 별도 전송 승인이 필요합니다.")
+        if hybrid and options.group=="staff" and not cfg.get("assistant",{}).get("employees"):
+            raise ValueError("직원용 자료가 허용되지 않았습니다.")
+        enabled = hybrid or options.action=="semantic-on"
         if enabled:
             result = subprocess.run(["node",str(local(BASE/"semantic.mjs"))],stdin=subprocess.DEVNULL)
             if result.returncode:
                 raise ValueError("기존 검색 설정을 유지했습니다.")
+        if hybrid:
+            result = subprocess.run(["node",str(local(BASE/"hybrid.mjs"))],stdin=subprocess.DEVNULL)
+            if result.returncode:
+                raise ValueError("기존 검색 설정을 유지했습니다.")
+            cfg["hybridGroup"] = options.group
+        else:
+            cfg.pop("hybridGroup",None)
         cfg["semanticSearch"] = enabled
         guided.write_json(local(BASE/"access.json"),cfg)
-        print("의미 검색을 켰습니다." if enabled else "기본 검색으로 돌아갔습니다.")
+        print("Claude 후보 선택을 켰습니다." if hybrid else "의미 검색을 켰습니다." if enabled else "기본 검색으로 돌아갔습니다.")
         return
     if options.action in ("member","remove"):
         member=sys.stdin.readline().strip()
@@ -188,7 +208,8 @@ def run(args,state,record):
         answer=clean(lines[n-1],1700)
         if answer.startswith(("#","---")) or "[[" in answer or "file:" in answer:
             raise ValueError("내부 링크나 제목을 제외한 승인 문장을 지정하세요.")
-        data["records"].append(dict(question=question,answer=answer,source=f"{name} · {n}행",
+        required = clean(options.requires_term,60) if options.requires_term is not None else None
+        data["records"].append(dict(question=question,answer=answer,requiredTerm=required,source=f"{name} · {n}행",
             approved=True,status="active",wikiNote=name,wikiLine=n,wikiDigest=hashlib.sha256(raw).hexdigest()))
     guided.write_json(path,data)
     print("승인 목록을 갱신했습니다. 변경한 원문은 재승인 전까지 답변에서 제외합니다.")
