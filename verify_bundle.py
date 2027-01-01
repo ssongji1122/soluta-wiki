@@ -19,7 +19,7 @@ def invoke(root, *args, text="", success=True):
 
 RELEASED = "7bbc3ac411ad93e76b986cf0eac4c72aa5b76513"
 # main에 공개했던 나머지 버전입니다. 새로 공개할 때마다 추가합니다.
-OLDER = ("4fc1182765a2d1a46933e0f24610460f3dbcd0ce","b4e1fcc5ad9a2ba9412f4b5a296af149fd8d378f","e738db211c3d75bb5158e160d1db859d1df0b20f","95c3bb8d65729bba9f96fab91629a1fdb4941915","10a28c95e4e094de4f79646f5c237c59878be4b6","7447de69deba68b7d4e9d4bbf20ef20a2514ec50","932617ef20f401fafdb418344a0a084a2dd9ad32","6ca9d97b70fa286899523e04f35a0786ccfd7a75","e744a6f69bea95d1338f30f10ab63b094c95c2db","121fb636286d18422fd47136abfd731794d0136a","9e002cca6d19a33af98c5d05aa85063bda54ba21","483b4d6bec16e99dfa1d56b7e3333270188d1033","aff934834f0ec68f27840d2d6f6d8f53effd5c5b","5bfcd48b3a059fa37fe81c54e2567a8f6bcba40b","f261e2f0b4293c8f94ee4388bcc94042b5826ec2","50843f121bdb0b86da27ac0670aaa1b2f14e821a","fdee3c19a8c8036899c57505d72ee5e419cc1fa4")
+OLDER = ("5d89d00795651e640140479781883dfb4afe6d5a","4fc1182765a2d1a46933e0f24610460f3dbcd0ce","b4e1fcc5ad9a2ba9412f4b5a296af149fd8d378f","e738db211c3d75bb5158e160d1db859d1df0b20f","95c3bb8d65729bba9f96fab91629a1fdb4941915","10a28c95e4e094de4f79646f5c237c59878be4b6","7447de69deba68b7d4e9d4bbf20ef20a2514ec50","932617ef20f401fafdb418344a0a084a2dd9ad32","6ca9d97b70fa286899523e04f35a0786ccfd7a75","e744a6f69bea95d1338f30f10ab63b094c95c2db","121fb636286d18422fd47136abfd731794d0136a","9e002cca6d19a33af98c5d05aa85063bda54ba21","483b4d6bec16e99dfa1d56b7e3333270188d1033","aff934834f0ec68f27840d2d6f6d8f53effd5c5b","5bfcd48b3a059fa37fe81c54e2567a8f6bcba40b","f261e2f0b4293c8f94ee4388bcc94042b5826ec2","50843f121bdb0b86da27ac0670aaa1b2f14e821a","fdee3c19a8c8036899c57505d72ee5e419cc1fa4")
 
 
 def verify_update(tmp):
@@ -44,7 +44,7 @@ def verify_update(tmp):
         progress=(root/"progress.json").read_bytes()
         result=update(root)
         assert result.returncode==0,result.stderr
-        for name in ("verify_slack.py","setup.py","engines.py","guided.py","drive.py","distill.py","modules.py","modules.json","Company-Wiki/assistant.mjs","Company-Wiki/decisions.mjs","Company-Wiki/worker.mjs","Company-Wiki/mac.mjs"):
+        for name in ("verify_slack.py","setup.py","engines.py","guided.py","drive.py","distill.py","modules.py","modules.json","Company-Wiki/assistant.mjs","Company-Wiki/hybrid.mjs","Company-Wiki/semantic.mjs","Company-Wiki/decisions.mjs","Company-Wiki/worker.mjs","Company-Wiki/mac.mjs"):
             assert (root/name).read_bytes()==(BASE/name).read_bytes(),name
         assert (root/"progress.json").read_bytes()==progress
         assert "이전 승인이 끝났습니다" in invoke(root,"doctor")
