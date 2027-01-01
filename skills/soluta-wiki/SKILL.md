@@ -30,7 +30,7 @@ description: 회사 위키 설치를 시작하거나 이어 갈 때, 업무 자�
 - 지금 받은 자료만 먼저 처리하세요. 부족한 자료 한 건마다 `python3 setup.py materials add 담당역할 map memory find`를 실행하고 표준 입력에 자료 구분을 넣으세요. map, memory, find 중 실제 다시 확인할 단계만 지정합니다. 자료가 없는 이유로 무관한 설치를 중단하지 마세요.
 - 다음 대화에서 목록을 확인하고 준비된 자료가 있는지 한 건만 물으세요. ‘자료 준비됐어’라고 하면 등록된 번호에 맞춰 `python3 setup.py materials ready 자료번호`를 실행하고 연결할 작업부터 이어가세요. 여러 건이 모호하면 어느 자료인지 확인하세요. 범위가 달라진 파일은 다시 승인받습니다. 확인 결과를 record로 남긴 뒤 `python3 setup.py materials done 자료번호`로 닫습니다.
 - Drive와 OneDrive는 README의 ‘실제 드라이브 연결’ 절차를 사용합니다. 기존 지정 파일은 동기화 범위가 유효할 때 sync로 다시 읽고, 기존 승인 범위에 포함되지 않은 파일은 따로 허가를 받으세요.
-- 자료를 받으면 soluta-llm-wiki로 원문과 노트를 연결합니다. 검색은 soluta-crow, 대표 전용 관계 검사는 soluta-graphify를 사용합니다. 각 지침은 이 폴더의 skills 아래 있습니다. 여러 연결을 이미 허용했으면 README의 connect 명령으로 승인된 항목만 순서대로 실행하세요.
+- 자료를 받으면 soluta-llm-wiki로 원문과 노트를 연결합니다. 검색은 soluta-crow, 대표 전용 관계 검사는 soluta-graphify를 사용합니다. 각 지침은 이 폴더의 skills 아래 있습니다. 회사 폴더에 brand/ 폴더나 .ax/handoff/brand.json이 있으면 README의 ‘브랜드 정리 결과 연결하기’부터 따르세요. 여러 연결을 이미 허용했으면 README의 connect 명령으로 승인된 항목만 순서대로 실행하세요.
 - 실제 업무를 시작하거나 마칠 때는 work-footer를 사용합니다. 업무를 마치기 전에 근거가 있는 교훈 한 건만 선별하세요. 담당자가 직전 제안을 승인한 경우에만 distill.py로 기록하고 다시 찾아 확인하세요. 설치나 자료 수집 권한에 위키 반영 동의는 포함되지 않습니다.
 - 브랜드나 말투 기준이 없거나 실제 게시물과 맞는지 확인하려면 soluta-brand를 사용합니다. 대표가 확정하기 전에는 브랜드와 말투 노트에 옮기지 마세요.
 
