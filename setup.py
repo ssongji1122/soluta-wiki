@@ -16,7 +16,7 @@ BASE = Path.cwd()
 os.chdir(ROOT)
 if not (ROOT / "START.txt").is_file():
     sys.exit("전체 설치 폴더에서 실행하세요.")
-sys.stdout.reconfigure(encoding="utf-8")
+guided.console()
 STATE = Path("progress.json")
 MODULES = {
     "회사 프로필": "사업부와 브랜드 관계, 고객, 수익원, 목표와 금지 사항",
@@ -102,10 +102,7 @@ def steps():
     return items
 
 def save():
-    temp = Path("progress.new")
-    with temp.open("x", encoding="utf8") as out:
-        json.dump(state,out,ensure_ascii=False,indent=2)
-    temp.replace(STATE)
+    guided.write_json(ROOT/STATE,state)
     lines = ["# 회사 위키 설치 점검표", "", "회사 관리자 전용입니다. 확인과 건너뛴 항목을 구분합니다.", ""]
     for key, question in steps().items():
         row=state.get(key,{})
@@ -116,13 +113,11 @@ def save():
         lines.append(f"- {mid} · {row['name']} · {row['owner']} · {row['status']} → {', '.join(row['tasks'])}")
     target=Path("CHECKLIST.md")
     if not target.is_symlink() and (not target.exists() or target.read_text(encoding="utf8").startswith("# 회사 위키 설치 점검표")):
-        with Path("checklist.new").open("x",encoding="utf8") as out:
-            out.write("\n".join(lines)+"\n")
-        Path("checklist.new").replace(target)
+        guided.write_text(ROOT/target,"\n".join(lines)+"\n")
 
 def install():
     for name in ("wiki","raw","memory-approved"):
-        if Path(name).is_symlink():
+        if (ROOT/name).resolve()!=ROOT/name:
             sys.exit("연결된 폴더에 설치하지 않습니다.")
         Path(name).mkdir(exist_ok=True)
     for name, body in NOTES.items():
@@ -177,7 +172,7 @@ def record(key,status,owner,note=None,display=True):
     if key not in steps() or status not in STATUS:
         sys.exit("항목 번호 또는 상태를 확인하세요.")
     if note is None:
-        note=sys.stdin.buffer.read().decode("utf8").strip()
+        note=guided.read_input()
     if key in INSTALLS and status=="확인":
         if key=="install":
             if any(not (ROOT/"wiki"/(n+".md")).is_file() for n in NOTES):
@@ -246,7 +241,8 @@ def advance(retry=False, apps_only=False, verify_existing=False):
         except (OSError, ValueError, KeyError, subprocess.SubprocessError, SystemExit) as exc:
             print("설치 보류",str(exc)[:180],"· .tools/install.log를 확인하세요.",flush=True)
             status="보류"
-            note="설치 환경 재확인 후 다시 시도"
+            # 경로와 명령이 들어갈 수 있는 오류는 로그에만 두고 직접 쓴 안내만 기록합니다.
+            note=str(exc)[:180] if type(exc) is ValueError else "설치 환경 재확인 후 다시 시도"
         if previous.get("status")!=status or previous.get("note")!=note:
             record(key,status,"설치 도구",note,False)
         print(key,status,note,flush=True)
@@ -255,6 +251,8 @@ def advance(retry=False, apps_only=False, verify_existing=False):
 def refresh_apps():
     import guided
     print("이 회사의 자동 설치 범위",", ".join(sorted(guided.allowed())) or "미설정")
+    if guided.expired():
+        print("설치 코드가 바뀌어 이전 승인이 끝났습니다. 다시 승인받을 범위",", ".join(guided.expired()))
     for app in guided.APPS:
         if app+"-install" in steps():
             print(guided.app_present(app) or app+" 설치 확인 대기")
@@ -443,9 +441,7 @@ def link_sources():
     checksum=hashlib.sha256(body.encode()).hexdigest()
     updated=prefix+begin+checksum+" -->"+body+end+(suffix or "\n")
     if updated!=original:
-        with listing.with_suffix(".new").open("x",encoding="utf8") as out:
-            out.write(updated)
-        listing.with_suffix(".new").replace(listing)
+        guided.write_text(listing,updated)
     marker=engines.local(ROOT/".sources-index")
     marker.write_text(stamp,encoding="utf8")
     print("자료 지도에 연결한 사본",len(files))
@@ -468,7 +464,7 @@ def find(query):
             continue
         for i,line in enumerate(path.read_text(encoding="utf8").splitlines(),1):
             if query.casefold() in line.casefold() and "](file://" not in line:
-                matches.append((path.relative_to(ROOT),i,line[:200]))
+                matches.append((path.relative_to(ROOT).as_posix(),i,line[:200]))
     if previous!="empty" and (marker.read_text(encoding="utf8")!=previous or engines.approved_source()[1]!=previous):
         sys.exit("검색 중 승인 사본이 바뀌었습니다. 결과를 보류합니다.")
     for row in matches:
@@ -596,7 +592,8 @@ if __name__=="__main__":
         for name in ("codex","claude","node","bun","uv","git","obsidian"):
             print(name,"실행 파일 발견" if shutil.which(name) else "직접 확인 대기")
         for app in ("Obsidian","Google Drive","OneDrive","Notion","Slack"):
-            if Path("/Applications",app+".app").is_dir():
+            if (guided.app_present("Drive" if app=="Google Drive" else app) if guided.WINDOWS
+                    else Path("/Applications",app+".app").is_dir()):
                 print(app,"앱 발견 · 계정과 권한 별도 확인")
         for name in (".agents",".claude"):
             print(name,Path(name,"skills/soluta-wiki/SKILL.md").is_file())

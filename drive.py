@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import re
 import stat
+import sys
 import tempfile
 
 import guided
@@ -13,6 +14,18 @@ import guided
 ROOT=guided.ROOT
 PROVIDERS=("google","onedrive")
 MAX_BYTES=8*1024*1024
+
+
+def google_drives():
+    """윈도우용 Google Drive가 만든 가상 드라이브를 볼륨 이름으로 찾습니다."""
+    import ctypes
+    found=[]
+    for letter in "DEFGHIJKLMNOPQRSTUVWXYZ":
+        label=ctypes.create_unicode_buffer(261)
+        if ctypes.windll.kernel32.GetVolumeInformationW(letter+":\\",label,261,None,None,None,None,0):
+            if label.value.startswith("Google Drive"):
+                found.append(Path(letter+":/"))
+    return found
 
 
 def roots():
@@ -24,6 +37,8 @@ def roots():
             for prefix,provider in (("GoogleDrive-","google"),("OneDrive","onedrive")):
                 if folder.name.startswith(prefix) and folder.is_dir():
                     locations.append((provider,folder.resolve()))
+    if guided.WINDOWS:
+        locations.extend(("google",folder) for folder in google_drives())
     for name in ("OneDrive","OneDriveConsumer","OneDriveCommercial"):
         if os.environ.get(name) and Path(os.environ[name]).is_dir():
             locations.append(("onedrive",Path(os.environ[name]).resolve()))
@@ -58,7 +73,7 @@ def source(row):
         raise ValueError("다른 폴더로 바뀌었습니다. 연결을 다시 확인하세요.")
     if not stat.S_ISREG(file.lstat().st_mode) or file.stat().st_size>MAX_BYTES:
         raise ValueError("일반 문서인지, 8MB 이내인지 확인하세요.")
-    fd=os.open(file,os.O_RDONLY|getattr(os,"O_NOFOLLOW",0))
+    fd=os.open(file,os.O_RDONLY|getattr(os,"O_NOFOLLOW",0)|getattr(os,"O_BINARY",0))
     with os.fdopen(fd,"rb") as stream:
         before=os.fstat(fd)
         data=stream.read(MAX_BYTES+1)
@@ -152,7 +167,7 @@ def sync():
                 continue
             with tempfile.NamedTemporaryFile(dir=dest.parent,delete=False) as out:
                 out.write(data)
-            Path(out.name).replace(dest)
+            guided.replace(out.name,dest)
             row.update(hash=digest(data),checked=guided.timestamp())
             guided.write_json(manifest(),items)
             changed=True

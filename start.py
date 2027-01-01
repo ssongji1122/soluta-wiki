@@ -8,6 +8,8 @@ import sys
 from pathlib import Path
 
 SOURCE = Path(__file__).resolve().parent
+sys.path.insert(0, str(SOURCE))
+import guided
 TARGET = Path.cwd().resolve()
 
 
@@ -18,6 +20,16 @@ def ask(prompt):
         raise SystemExit(0)
 
 
+# 1.1.0에서 추가되어 그 이전 설치본에는 없을 수 있는 파일입니다.
+ADDED = {"guided.py","drive.py","distill.py",*((Path(host)/"skills"/name/"SKILL.md").as_posix()
+         for host in ("",".agents",".claude") for name in guided.EXTRA_SKILLS)}
+
+
+def known(data, hashes):
+    """공개했던 파일과 같은지 봅니다. 윈도우에서 줄바꿈만 CRLF로 바뀐 사본도 같은 파일로 봅니다."""
+    return any(hashlib.sha256(x).hexdigest() in hashes for x in (data,data.replace(b"\r\n",b"\n")))
+
+
 def update():
     previous=json.loads((SOURCE/"previous.json").read_text(encoding="utf8"))
     if not (TARGET/"SCOPE.md").is_file() or (TARGET/"SCOPE.md").is_symlink():
@@ -25,18 +37,18 @@ def update():
     files={key:SOURCE/key for key in [*previous,"guided.py","drive.py","distill.py"]}
     for name in ("soluta-llm-wiki","soluta-crow","soluta-graphify","work-footer"):
         for host in ("",".agents",".claude"):
-            files[str(Path(host)/"skills"/name/"SKILL.md")]=SOURCE/"skills"/name/"SKILL.md"
+            files[(Path(host)/"skills"/name/"SKILL.md").as_posix()]=SOURCE/"skills"/name/"SKILL.md"
     changes={}
     for key,source in files.items():
         dest=TARGET/key
         if dest.resolve()!=dest or dest.is_symlink():
             sys.exit("연결된 경로는 갱신하지 않습니다.")
-        if not dest.exists() and key in previous:
+        if not dest.exists() and key in previous and key not in ADDED:
             sys.exit(f"기존 설치 파일을 찾지 못했습니다. {key}")
         current=dest.read_bytes() if dest.exists() else None
         if current==source.read_bytes():
             continue
-        if current is not None and hashlib.sha256(current).hexdigest() not in previous.get(key,[]):
+        if current is not None and not known(current,[*previous.get(key,[]),hashlib.sha256(source.read_bytes()).hexdigest()]):
             sys.exit(f"직접 바꾼 파일을 보존하기 위해 갱신하지 않았습니다. {key}")
         changes[key]=current
     if not changes:
@@ -54,8 +66,9 @@ def update():
             sys.exit(f"업데이트 중 변경된 파일을 보존했습니다. 백업 위치 {backup}")
         with tempfile.NamedTemporaryFile(dir=dest.parent,delete=False) as tmp:
             tmp.write(files[key].read_bytes())
-        Path(tmp.name).replace(dest)
+        guided.replace(tmp.name,dest)
     print("도구와 스킬 갱신을 마쳤습니다. 원본 보관 위치",backup)
+    print("설치 코드가 바뀌면 이전 설치 승인은 이어지지 않습니다. 필요한 범위를 다시 승인하세요.")
 
 
 def launch():
@@ -91,6 +104,7 @@ def launch():
             sys.exit("회사 범위 파일을 먼저 확인하세요.")
     # 전달받은 입력을 놓치지 않도록 상담은 같은 표준 입력을 계속 사용합니다.
     sys.path.insert(0, str(TARGET))
+    sys.modules.pop("guided",None)
     import setup
     if first is not None:
         status = "보류" if not first or first.startswith("보류") else "확인"
@@ -101,4 +115,5 @@ def launch():
 
 
 if __name__=="__main__":
+    guided.console()
     launch()

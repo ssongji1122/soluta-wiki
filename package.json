@@ -4,9 +4,10 @@
   "private": true,
   "description": "회사별 업무 상담과 위키 설치를 진행합니다.",
   "bin": {
-    "soluta-wiki": "start.py"
+    "soluta-wiki": "start.mjs"
   },
   "files": [
+    "start.mjs",
     "start.py",
     "setup.py",
     "engines.py",

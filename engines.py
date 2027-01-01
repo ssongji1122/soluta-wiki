@@ -11,6 +11,8 @@ import shutil
 import subprocess
 import sys
 
+import guided
+
 ROOT = Path(__file__).resolve().parent
 TOOLS = ROOT / ".tools"
 HOME = TOOLS / "home"
@@ -26,19 +28,50 @@ def local(path):
         raise ValueError("회사 폴더 밖이나 연결된 경로는 사용할 수 없습니다.")
     return path
 
+class Conflict(ValueError):
+    """직접 바꾼 스킬을 보존해야 해서 다시 설치하지 않는 상태입니다."""
+
+
+def venv_python(folder):
+    return Path(folder)/("Scripts/python.exe" if guided.WINDOWS else "bin/python")
+
+
+def bash():
+    """gstack 설치에 쓸 Bash를 찾습니다. 윈도우에서는 WSL 대신 Git for Windows만 사용합니다."""
+    if not guided.WINDOWS:
+        found=shutil.which("bash",path=env()["PATH"])
+        if not found:
+            raise ValueError("gstack 설치에는 Bash가 필요합니다.")
+        return found
+    git=shutil.which("git")
+    for folder in Path(git).resolve().parents if git else ():
+        for name in ("bin/bash.exe","usr/bin/bash.exe"):
+            if (folder/name).is_file() and (folder/"usr/bin").is_dir():
+                return str(folder/name)
+    raise ValueError("gstack에는 Git for Windows의 Bash가 필요합니다. 설치한 뒤 다시 시도하세요.")
+
+
 def store(name):
     pointer=local(TOOLS/(name+".indexed"))
     if not pointer.exists():
         return None
-    key=pointer.read_text()
+    key=pointer.read_text(encoding="utf8")
     if len(key)!=64 or any(x not in "0123456789abcdef" for x in key):
         raise ValueError("색인 식별자를 확인하세요.")
     return local(TOOLS/"stores"/key)
 
 def env(brain_home=None):
-    bins=[TOOLS/"runtime/bin",TOOLS/"runtime/python/bin"]
+    bins=[TOOLS/"runtime/bin",venv_python(TOOLS/"runtime/python").parent]
     path=os.pathsep.join([str(folder) for folder in bins if folder.is_dir()]+[os.environ["PATH"]])
-    return dict(PATH=path, HOME=str(HOME), LANG="en_US.UTF-8",
+    system={}
+    if guided.WINDOWS:
+        # 사용자 계정의 설정은 넘기지 않고 실행에 필요한 시스템 값만 전달합니다.
+        for name in ("SystemRoot","SystemDrive","WINDIR","COMSPEC","PATHEXT","TEMP","TMP","ProgramData","ProgramFiles",
+                     "ProgramFiles(x86)","ProgramW6432","NUMBER_OF_PROCESSORS","PROCESSOR_ARCHITECTURE","OS"):
+            if os.environ.get(name):
+                system[name]=os.environ[name]
+        system.update(USERPROFILE=str(HOME),APPDATA=str(HOME/"AppData/Roaming"),LOCALAPPDATA=str(HOME/"AppData/Local"))
+    return dict(system, PATH=path, HOME=str(HOME), LANG="en_US.UTF-8",
                 LC_ALL="en_US.UTF-8", GBRAIN_HOME=str(brain_home or HOME), GBRAIN_NO_BANNER="1",
                 GIT_TERMINAL_PROMPT="0", CI="1", GSTACK_SKIP_COREUTILS="1",
                 GSTACK_SETUP_SKIP_CSO_BUILD="1", GSTACK_SKIP_ASIDE="1",
@@ -64,7 +97,14 @@ def setup_log():
 
 
 def run(folder, *args, data=None, capture=False, brain_home=None):
-    outcome = subprocess.run(args, cwd=folder, env=env(brain_home), check=True, timeout=720,
+    values = env(brain_home)
+    if guided.WINDOWS:
+        # 윈도우는 npm.cmd 같은 실행 파일을 전달한 PATH에서 찾지 않으므로 경로를 먼저 확정합니다.
+        found=shutil.which(args[0],path=values["PATH"])
+        if not found:
+            raise ValueError(f"{Path(args[0]).name} 실행 파일을 찾지 못했습니다.")
+        args=(found,*args[1:])
+    outcome = subprocess.run(args, cwd=folder, env=values, check=True, timeout=720,
                              stdin=subprocess.DEVNULL if data is None else None,
                              input=data, text=True, encoding="utf8",
                              stdout=subprocess.PIPE if capture else _install_log, stderr=_install_log)
@@ -91,7 +131,7 @@ def provision(name):
         folder=local(TOOLS/"graphify")
         if not folder.exists():
             run(ROOT,"uv","venv",str(folder),"--python","3.11")
-        run(ROOT,"uv","pip","install","--python",str(folder/"bin/python"),
+        run(ROOT,"uv","pip","install","--python",str(venv_python(folder)),
             "--exclude-newer","2026-12-24","graphifyy==0.9.51")
         return
     src=checkout(name)
@@ -104,11 +144,61 @@ def provision(name):
     if name=="crow":
         run(src,"uv","sync","--frozen","--no-dev","--no-editable","--exclude-newer","2026-12-24")
         if not (TOOLS/"library").exists():
-            run(src,str(src/".venv/bin/python"),"-m","llmw2","--bundle",str(TOOLS/"library"),"init")
+            run(src,str(venv_python(src/".venv")),"-m","llmw2","--bundle",str(TOOLS/"library"),"init")
     if name=="gstack":
         for host in ("claude","codex"):
-            run(src,"bash","setup","--host",host,"--no-browser","--prefix","--no-team","--no-harness-auto")
+            run(src,bash(),"setup","--host",host,"--no-browser","--prefix","--no-team","--no-harness-auto")
     print(name, "준비", PINS[name][1])
+
+def contents(folder):
+    """스킬 폴더의 실제 파일과 해시입니다. 회사 도구 폴더 밖을 가리키는 파일은 거부합니다."""
+    rows={}
+    for path in sorted(Path(folder).rglob("*")):
+        if not path.resolve().is_relative_to(ROOT):
+            raise ValueError("회사 폴더 밖을 가리키는 스킬 파일이 있습니다.")
+        if path.is_file():
+            rows[path.relative_to(folder).as_posix()]=hashlib.sha256(path.read_bytes()).hexdigest()
+    return rows
+
+
+COPIES = TOOLS/"skill-copies.json"
+
+
+def copies():
+    if not local(COPIES).is_file():
+        return {}
+    return json.loads(COPIES.read_text(encoding="utf8"))
+
+
+def place(source, target, create=False):
+    """스킬을 연결합니다. 링크를 만들 수 없는 윈도우에서는 기록을 남긴 사본을 둡니다."""
+    if create and not target.exists() and not target.is_symlink():
+        target.parent.mkdir(parents=True,exist_ok=True)
+        if not guided.WINDOWS:
+            target.symlink_to(os.path.relpath(source,target.parent),target_is_directory=True)
+        else:
+            expected=contents(source)
+            with tempfile.TemporaryDirectory(dir=TOOLS) as tmp:
+                staged=Path(tmp)/"skill"
+                shutil.copytree(source,staged)
+                if contents(staged)!=expected:
+                    raise ValueError("스킬 사본을 원본과 대조하지 못했습니다.")
+                guided.replace(staged,target)
+            rows=copies()
+            rows[target.relative_to(ROOT).as_posix()]=dict(source=source.relative_to(ROOT).as_posix(),files=expected)
+            guided.write_json(COPIES,rows)
+    if target.resolve()==source.resolve():
+        return
+    if not target.exists():
+        raise ValueError("스킬 연결이 없습니다.")
+    row=copies().get(target.relative_to(ROOT).as_posix()) if guided.WINDOWS else None
+    if not row or target.resolve()!=target:
+        raise Conflict("기존 스킬을 보존합니다. 연결 상태를 확인하세요. "+target.name)
+    if contents(target)!=row["files"]:
+        raise Conflict("직접 바꾼 스킬을 보존합니다. "+target.name)
+    if row["source"]!=source.relative_to(ROOT).as_posix() or contents(source)!=row["files"]:
+        raise Conflict("스킬 원본이 설치할 때와 다릅니다. "+target.name)
+
 
 HOSTS = {".agents":".codex", ".claude":".claude"}
 DEFAULTS = ["superpowers","gstack","gbrain"]
@@ -148,19 +238,16 @@ def link_skills(name, create=False):
             if not source.resolve().is_relative_to(TOOLS):
                 raise ValueError("설치 경로를 확인하세요.")
             target=folder/label
-            if create and not target.exists() and not target.is_symlink():
-                target.symlink_to(os.path.relpath(source,folder),target_is_directory=True)
-            if target.resolve()!=source.resolve() or not (target/"SKILL.md").is_file():
+            place(source,target,create)
+            if not (target/"SKILL.md").is_file():
                 raise ValueError("기존 스킬을 보존합니다. 연결 상태를 확인하세요.")
         if name=="gstack" and host==".claude":
             # 검토 지침에서 참조하는 짧은 경로와 접두사가 붙은 경로를 함께 지원합니다.
             qa=sources["gstack-qa"]/"sections"
             for base in (folder,HOME/".claude/skills"):
                 alias=local(base/"qa")/"sections"
-                if create and not alias.exists() and not alias.is_symlink():
-                    alias.parent.mkdir(exist_ok=True)
-                    alias.symlink_to(os.path.relpath(qa,alias.parent),target_is_directory=True)
-                if alias.resolve()!=qa.resolve() or not (alias/"exploratory.md").is_file():
+                place(qa,alias,create)
+                if not (alias/"exploratory.md").is_file():
                     raise ValueError("검토 지침의 검사 절차를 연결할 수 없습니다.")
         counts.append(str(len(sources)))
     return "Codex / Claude Code "+" / ".join(counts)
@@ -182,16 +269,16 @@ def engine(name, *args, capture=False, root=None):
             brain_config(home)
         command=["bun",str(TOOLS/"gbrain/src/cli.ts")]
     elif name=="crow":
-        command=[str(TOOLS/"crow/.venv/bin/python"),"-m","llmw2","--bundle",str(local((root or TOOLS)/"library"))]
+        command=[str(venv_python(TOOLS/"crow/.venv")),"-m","llmw2","--bundle",str(local((root or TOOLS)/"library"))]
     else:
-        command=[str(TOOLS/"graphify/bin/python"),str(ROOT/"relations.py")]
+        command=[str(venv_python(TOOLS/"graphify")),str(ROOT/"relations.py")]
     if sys.platform=="darwin" and Path("/usr/bin/sandbox-exec").exists():
         command=["/usr/bin/sandbox-exec","-p","(version 1)(allow default)(deny network*)",*command]
     return run(TOOLS,*command,*args,capture=capture,brain_home=home)
 
 def verify(name):
     local(HOME)
-    if name=="graphify" and not (TOOLS/"graphify/bin/python").is_file():
+    if name=="graphify" and not venv_python(TOOLS/"graphify").is_file():
         raise ValueError("Graphify 실행 파일을 확인하세요.")
     if name in PINS:
         if not (local(TOOLS/name)/".git").is_dir():
@@ -202,7 +289,7 @@ def verify(name):
     if name in ("superpowers","gstack"):
         proof=link_skills(name)
         if name=="gstack":
-            run(TOOLS/name,"bash","setup","--status",capture=True)
+            run(TOOLS/name,bash(),"setup","--status",capture=True)
         return proof
     if name=="gbrain":
         engine(name,"stats",capture=True)
@@ -222,11 +309,15 @@ def install_tools(names):
             try:
                 proof=verify(name)
                 result="기존 설치 확인"
+            except Conflict:
+                raise
             except (OSError,ValueError,subprocess.SubprocessError):
                 if name in ("superpowers","gstack") and (TOOLS/name/".git").is_dir():
                     try:
                         checkout(name)
                         link_skills(name,create=True)
+                    except Conflict:
+                        raise
                     except (OSError,ValueError):
                         provision(name)
                 else:
@@ -293,7 +384,7 @@ def index(name):
 
     if approved_source()[1]!=stamp:
         raise ValueError("색인을 만드는 동안 자료가 바뀌었습니다.")
-    marker.write_text(stamp)
+    marker.write_text(stamp,encoding="utf8")
 
 def inspect_vault():
     verify("graphify")
@@ -362,4 +453,5 @@ def main():
         parser.error("도구와 작업을 확인하세요.")
 
 if __name__=="__main__":
+    guided.console()
     main()

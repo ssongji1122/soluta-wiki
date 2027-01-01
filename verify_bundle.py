@@ -1,6 +1,8 @@
 """계정 연결이나 네트워크 없이 배포 파일과 설치 상태 전환을 검사합니다."""
 import json
+import io
 import os
+import tarfile
 from pathlib import Path
 import subprocess
 import sys
@@ -14,6 +16,88 @@ def invoke(root, *args, text="", success=True):
     if (result.returncode == 0) != success:
         raise RuntimeError(result.stderr)
     return result.stdout
+
+RELEASED = "7bbc3ac411ad93e76b986cf0eac4c72aa5b76513"
+
+
+def verify_update(tmp):
+    """공개했던 1.1.0 설치본을 실제로 만들고 지금 버전으로 갱신합니다."""
+    archive=subprocess.run(["git","archive",RELEASED],cwd=BASE,capture_output=True)
+    if archive.returncode:
+        print("건너뜀 · Git 이력이 없어 이전 설치본 갱신은 확인하지 않았습니다.")
+        return
+    old=Path(tmp,"released")
+    with tarfile.open(fileobj=io.BytesIO(archive.stdout)) as files:
+        files.extractall(old,filter="data")
+    def update(root):
+        return subprocess.run([sys.executable,str(BASE/"start.py"),"--update"],cwd=root,
+                              capture_output=True,encoding="utf8")
+    for ending in (b"\n",b"\r\n"):
+        root=Path(tmp,"이전 회사 "+str(len(ending)))
+        invoke(old,"init",str(root))
+        invoke(root,"auto","--approved","install")
+        for path in root.rglob("*"):
+            if path.suffix in (".py",".md",".txt") and "wiki" not in path.relative_to(root).parts[:1]:
+                path.write_bytes(path.read_bytes().replace(b"\r\n",b"\n").replace(b"\n",ending))
+        progress=(root/"progress.json").read_bytes()
+        result=update(root)
+        assert result.returncode==0,result.stderr
+        for name in ("setup.py","engines.py","guided.py","drive.py","distill.py"):
+            assert (root/name).read_bytes()==(BASE/name).read_bytes(),name
+        assert (root/"progress.json").read_bytes()==progress
+        assert "이전 승인이 끝났습니다" in invoke(root,"doctor")
+        assert "미설정" in invoke(root,"doctor")
+        invoke(root,"auto","--approved","install")
+        assert "이전 승인이 끝났습니다" not in invoke(root,"doctor")
+    edited=root/"guided.py"
+    edited.write_bytes(edited.read_bytes()+b"# edited\n")
+    assert update(root).returncode!=0 and edited.read_bytes().endswith(b"# edited\n")
+
+
+def verify_skills(root):
+    """스킬 연결 방식이 바뀌어도 직접 고친 파일과 회사 폴더 경계를 지키는지 봅니다."""
+    code="""
+import guided, engines
+guided.console()
+source=engines.TOOLS/"sample"/"skills"/"demo"
+(source/"references").mkdir(parents=True)
+(source/"SKILL.md").write_text("예시",encoding="utf8")
+(source/"references"/"a.md").write_text("참고",encoding="utf8")
+target=engines.ROOT/".claude"/"skills"/"demo"
+try:
+    engines.place(source,target)
+    raise SystemExit("만들지 않은 연결을 통과시켰습니다.")
+except engines.Conflict:
+    raise SystemExit("미설치를 충돌로 판단했습니다.")
+except ValueError:
+    assert not target.exists()
+engines.place(source,target,True)
+engines.place(source,target)
+assert (target/"references"/"a.md").read_text(encoding="utf8")=="참고"
+if guided.WINDOWS:
+    (target/"references"/"a.md").write_text("직접 수정",encoding="utf8")
+    try:
+        engines.place(source,target,True)
+        raise SystemExit("직접 고친 스킬을 지나쳤습니다.")
+    except engines.Conflict:
+        assert (target/"references"/"a.md").read_text(encoding="utf8")=="직접 수정"
+other=engines.ROOT/".claude"/"skills"/"mine"
+other.mkdir()
+(other/"SKILL.md").write_text("회사 스킬",encoding="utf8")
+try:
+    engines.place(source,other,True)
+    raise SystemExit("기존 스킬을 지나쳤습니다.")
+except engines.Conflict:
+    assert (other/"SKILL.md").read_text(encoding="utf8")=="회사 스킬"
+names=set(engines.env())
+assert not names & {"GITHUB_TOKEN","ANTHROPIC_API_KEY","OPENAI_API_KEY"}
+assert not guided.WINDOWS or ("SystemRoot" in names and engines.env()["USERPROFILE"]==str(engines.HOME))
+print("확인")
+"""
+    result=subprocess.run([sys.executable,"-c",code],cwd=root,capture_output=True,encoding="utf8",
+                          env={**os.environ,"GITHUB_TOKEN":"fake"})
+    assert result.returncode==0,result.stderr
+
 
 def verify_distillation(root):
     def run(*args,data="",ok=True):
@@ -30,13 +114,13 @@ def verify_distillation(root):
     key=run("preview",data=item).splitlines()[0].split()[-1]
     assert rule.read_bytes()==original
     run("apply","--approved","",data=item,ok=False)
-    source.write_text(source.read_text()+"\n",encoding="utf8")
+    source.write_text(source.read_text(encoding="utf8")+"\n",encoding="utf8")
     run("apply","--approved",key,data=item,ok=False)
     assert rule.read_bytes()==original
     key=run("preview",data=item).splitlines()[0].split()[-1]
     for _ in range(2):
         run("apply","--approved",key,data=item)
-    assert rule.read_text().count(key)==1
+    assert rule.read_text(encoding="utf8").count(key)==1
     result="설치 검사를 다시 실행했습니다."
     run("outcome",key,"--approved",data=result)
     assert result in run("recall","노트 이름")
@@ -54,11 +138,12 @@ def verify():
     for path in [".agents/skills",".claude/skills","skills"]:
         assert (BASE/path/"soluta-wiki/SKILL.md").read_bytes()==(BASE/"SKILL.md").read_bytes()
     for app in ("claude","codex"):
-        spec=json.loads((BASE/("."+app+"-plugin")/"plugin.json").read_text())
+        spec=json.loads((BASE/("."+app+"-plugin")/"plugin.json").read_text(encoding="utf8"))
         assert (BASE/spec["skills"]/spec["name"]/"SKILL.md").is_file()
     with TemporaryDirectory() as tmp:
         os.environ["HOME"]=str(Path(tmp,"isolated-home"))
-        a,b=[Path(tmp,n) for n in ("one","two")]
+        os.environ["USERPROFILE"]=os.environ["HOME"]
+        a,b=[Path(tmp,n) for n in ("회사 하나","two")]
         for root in (a,b):
             invoke(BASE,"init",str(root))
             assert not (root/".git").exists()
@@ -97,13 +182,13 @@ def verify():
         approved.write_bytes(original)
         invoke(a,"sources",success=False)
         invoke(a,"sources","--approved")
-        assert approved.resolve().as_uri() in (a/"wiki/자료 지도.md").read_text()
+        assert approved.resolve().as_uri() in (a/"wiki/자료 지도.md").read_text(encoding="utf8")
         assert "memory-approved/START.md" in invoke(a,"find","회사 위키 이어가기")
         approved.write_bytes((a/"GUIDE.txt").read_bytes())
         invoke(a,"find","회사 위키 이어가기",success=False)
         approved.rename(a/"raw"/"START.md")
         invoke(a,"sources","--approved")
-        assert approved.resolve().as_uri() not in (a/"wiki/자료 지도.md").read_text()
+        assert approved.resolve().as_uri() not in (a/"wiki/자료 지도.md").read_text(encoding="utf8")
         assert not (a/".tools").exists()
         invoke(b,"interview",text="\n"*60)
         assert "첫 점검을 마쳤습니다" in invoke(b,"next")
@@ -111,7 +196,7 @@ def verify():
         assert "goal 지금" in invoke(b,"interview",text="\n/끝\n")
         assert (b/"progress.json").read_bytes()==saved
         invoke(b,"interview",text="해당없음\n/끝\n")
-        assert json.loads((b/"progress.json").read_text())["goal"]["status"]=="해당없음"
+        assert json.loads((b/"progress.json").read_text(encoding="utf8"))["goal"]["status"]=="해당없음"
         assert not (b/".tools").exists()
         for tool in ("soluta-llm-wiki","soluta-crow","soluta-graphify","work-footer"):
             for host in (".agents",".claude"):
@@ -135,8 +220,8 @@ def verify():
         assert "M001" in invoke(c,"next")
         assert "map " in invoke(c,"materials","ready","M001")
         invoke(c,"materials","done","M001",success=False)
-        assert "재확인" == json.loads((c/"progress.json").read_text())["find"]["status"]
-        assert "확인" == json.loads((c/"progress.json").read_text())["workflow"]["status"]
+        assert "재확인" == json.loads((c/"progress.json").read_text(encoding="utf8"))["find"]["status"]
+        assert "확인" == json.loads((c/"progress.json").read_text(encoding="utf8"))["workflow"]["status"]
         invoke(c,"record","map","확인","담당",text="자료 지도")
         invoke(c,"record","find","확인","담당",text="원문 확인")
         invoke(c,"materials","done","M001")
@@ -161,7 +246,7 @@ def verify():
         invoke(d,*bind,"--approved",success=False)
         invoke(d,*bind,"--approved","--mounted")
         invoke(d,"connect","--approved","map")
-        assert doc.as_uri() in (d/"wiki/자료 지도.md").read_text()
+        assert doc.as_uri() in (d/"wiki/자료 지도.md").read_text(encoding="utf8")
         assert "onedrive-" in invoke(d,"find","회사 위키 이어가기")
         doc.write_bytes((d/"GUIDE.txt").read_bytes())
         invoke(d,"find","회사 위키 이어가기",success=False)
@@ -171,13 +256,24 @@ def verify():
         invoke(d,"drive","detach",key,"--approved")
         assert doc.read_bytes()==(d/"GUIDE.txt").read_bytes()
         invoke(d,"connect","--approved","map",success=False)
-        assert doc.as_uri() not in (d/"wiki/자료 지도.md").read_text()
+        assert doc.as_uri() not in (d/"wiki/자료 지도.md").read_text(encoding="utf8")
         verify_distillation(d)
+        # 자료 연결 승인이 없으면 안내와 함께 멈춰야 합니다.
+        refused=subprocess.run([sys.executable,"setup.py","drive","bind","onedrive"],cwd=d,capture_output=True,encoding="utf8")
+        assert refused.returncode!=0 and "허가를 확인하세요" in refused.stderr,refused.stderr
+        if os.name=="nt":
+            before=(d/"progress.json").read_bytes()
+            invoke(d,"record","goal","확인","담당",text="??? ??",success=False)
+            assert (d/"progress.json").read_bytes()==before
+        e=Path(tmp,"스킬 시험")
+        invoke(BASE,"init",str(e))
+        verify_skills(e)
+        verify_update(tmp)
         empty=Path(tmp,"start")
         empty.mkdir()
         def start(text):
             return subprocess.run([sys.executable,str(BASE/"start.py")],cwd=empty,
-                                  input=text,capture_output=True,text=True,check=True).stdout
+                                  input=text,capture_output=True,encoding="utf8",check=True).stdout
         assert "지금 회사에서" in start("\n\n")
         assert not list(empty.iterdir())
         assert "work " in start("\n시작\n/끝\n")

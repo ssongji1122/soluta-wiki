@@ -30,7 +30,7 @@ def clean(value):
 
 
 def candidate():
-    row=json.load(sys.stdin)
+    row=json.loads(guided.read_input())
     if not isinstance(row,dict) or set(row)!=set(FIELDS) or type(row["line"]) is not int:
         raise ValueError("source, line, scope, finding, applied, rule을 확인하세요.")
     for key in FIELDS:
@@ -98,12 +98,13 @@ def main():
         return
     if not re.fullmatch("[a-f0-9]{20}",args.id) or f"\n## 기준 {args.id}\n" not in rules:
         raise ValueError("이 회사에서 승인한 기준 번호가 아닙니다.")
-    result=clean(sys.stdin.read().strip())
+    result=clean(guided.read_input())
     append(RESULTS,f"## 결과 {args.id}\n\n[[다음 작업에 쓸 기준]] · {result}")
     print("결과 확인",args.id)
 
 
 if __name__=="__main__":
+    guided.console()
     try:
         main()
     except (OSError,ValueError) as exc:
