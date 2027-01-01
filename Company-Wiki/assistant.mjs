@@ -1,4 +1,5 @@
 import {createHash} from 'node:crypto';
+import {decision} from './decisions.mjs'
 import {current} from './drive.mjs'
 import { readFile, lstat, realpath } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
@@ -127,6 +128,17 @@ export function accepts(config,payload,botId){
     (!event.team||event.team===config.team) && !payload.is_ext_shared_channel &&
     !event.bot_id && !event.subtype && typeof event.text==='string' && event.text.length<=1000;
 }
+export async function directReply(base,config,user,event){
+  const authorize=async()=>{
+    const fresh=await policy(base)
+    return fresh.team===config.team && fresh.app===config.app && fresh.owner===event.user &&
+      user.id===event.user && grants(fresh,user).includes('owner') ? fresh.team+':'+fresh.app : null
+  }
+  const result=await decision(base,event,authorize)
+  if(result===null)return lookup(base,config,user,event.text)
+  return await authorize() ? result : null
+}
+
 const received=new Set();
 async function handle(payload,bot,team){
   const config=await policy();
@@ -137,7 +149,8 @@ async function handle(payload,bot,team){
   if(!config.members.some(m=>m.id===e.user))return;
   const profile=await slack('users.info',bot,{user:e.user});
   if(profile.user?.id!==e.user)return;
-  const answer=await lookup(root,config,profile.user,e.text);
+  const answer=await directReply(root,config,profile.user,e);
+  if(answer===null)return;
   await slack('chat.postMessage',bot,{channel:e.channel,text:answer,mrkdwn:'false',
     unfurl_links:'false',unfurl_media:'false'});
 }

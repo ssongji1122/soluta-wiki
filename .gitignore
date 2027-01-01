@@ -11,3 +11,5 @@ __pycache__/
 .sources-index
 materials.json
 .soluta-backup-*/
+
+Company-Wiki/.decisions/
