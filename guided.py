@@ -16,9 +16,9 @@ ROOT = Path(__file__).resolve().parent
 WINDOWS = sys.platform == "win32"
 PYTHON = "py -3" if WINDOWS else "python3"
 APPS = {"Obsidian": "obsidian", "Notion": "notion", "Slack": "slack", "Drive": "google-drive", "OneDrive":"onedrive"}
-CORE = ("install", "superpowers", "gstack", "gbrain")
+CORE = ("install", "superpowers", "gstack", "gbrain", "modules")
 TOOLS = (*CORE, "crow", "graphify")
-EXTRA_SKILLS = ("soluta-llm-wiki", "soluta-crow", "soluta-graphify", "soluta-brand", "work-footer")
+EXTRA_SKILLS = ("soluta-llm-wiki", "soluta-crow", "soluta-graphify", "soluta-brand", "soluta-modules", "work-footer")
 TASKS = ("source", "access", "read", "map", "workflow", "memory", "find", "decision", "publish", "deny", "change", "result", "handover")
 PENDING = ROOT / "materials.json"
 # 윈도우에서는 승인 뒤에도 앱을 일괄 설치하지 않고 이 이름으로 설치 명령을 안내합니다.
@@ -109,7 +109,7 @@ def receipt():
 
 def revision():
     checksum=hashlib.sha256()
-    for file in ("setup.py","engines.py","guided.py","drive.py","distill.py","relations.py"):
+    for file in ("setup.py","engines.py","guided.py","drive.py","distill.py","relations.py","modules.py"):
         checksum.update((ROOT/file).read_bytes())
     return checksum.hexdigest()
 
@@ -142,10 +142,30 @@ def grant(names, owner=False):
         tokens.remove("core")
         tokens.update(CORE)
     if not tokens or tokens-set(TOOLS)-set(APPS.values()):
-        raise ValueError("core, install, superpowers, gstack, gbrain, crow, graphify 또는 선택한 앱 이름을 확인하세요.")
+        raise ValueError("core, install, superpowers, gstack, gbrain, modules, crow, graphify 또는 선택한 앱 이름을 확인하세요.")
     if "graphify" in tokens and not owner:
         raise ValueError("Graphify 설치에는 대표 전용 승인이 필요합니다.")
-    write_json(receipt(), {"version":revision(),"tools":sorted(tokens),"time":timestamp()})
+    approved=modules_allowed()
+    if "modules" in tokens:
+        import modules
+        approved.update({name:modules.digest(spec) for name,spec in modules.enabled().items()})
+    write_json(receipt(), {"version":revision(),"tools":sorted(tokens),"modules":approved,"time":timestamp()})
+
+
+def modules_allowed():
+    """승인한 모듈과 그때의 내용입니다. 출처나 버전이 바뀌면 다시 승인받습니다."""
+    company()
+    path=receipt()
+    if not path.is_file() or path.is_symlink():
+        return {}
+    data=json.loads(path.read_text(encoding="utf8"))
+    return dict(data.get("modules",{})) if data.get("version")==revision() else {}
+
+
+def grant_modules(rows):
+    """다른 설치 범위는 그대로 두고 고른 모듈만 승인 범위에 더합니다."""
+    write_json(receipt(), {"version":revision(),"tools":sorted(allowed()),
+                           "modules":{**modules_allowed(),**rows},"time":timestamp()})
 
 
 def revoke():

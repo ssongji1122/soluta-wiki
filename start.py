@@ -21,7 +21,7 @@ def ask(prompt):
 
 
 # 나중에 추가되어 이전 설치본에는 없을 수 있는 파일입니다.
-ADDED = {"guided.py","drive.py","distill.py","engines.py","relations.py",*((Path(host)/"skills"/name/"SKILL.md").as_posix()
+ADDED = {"guided.py","drive.py","distill.py","modules.py","modules.json","engines.py","relations.py",*((Path(host)/"skills"/name/"SKILL.md").as_posix()
          for host in ("",".agents",".claude") for name in guided.EXTRA_SKILLS)}
 
 
@@ -34,7 +34,7 @@ def update():
     previous=json.loads((SOURCE/"previous.json").read_text(encoding="utf8"))
     if not (TARGET/"SCOPE.md").is_file() or (TARGET/"SCOPE.md").is_symlink():
         sys.exit("기존 회사 폴더를 확인하세요.")
-    files={key:SOURCE/key for key in [*previous,"guided.py","drive.py","distill.py"]}
+    files={key:SOURCE/key for key in [*previous,"guided.py","drive.py","distill.py","modules.py","modules.json"]}
     for name in guided.EXTRA_SKILLS:
         for host in ("",".agents",".claude"):
             files[(Path(host)/"skills"/name/"SKILL.md").as_posix()]=SOURCE/"skills"/name/"SKILL.md"
@@ -87,7 +87,7 @@ def launch():
         first = ask("지금 회사에서 가장 먼저 해결하고 싶은 일은 무엇인가요?")
         if first == "/끝":
             return
-        print("‘시작’은 질문과 파일 저장만 진행합니다. ‘기본 설치’는 노트와 Superpowers, gstack, GBrain을 설치합니다.")
+        print("‘시작’은 질문과 파일 저장만 진행합니다. ‘기본 설치’는 노트와 Superpowers, gstack, GBrain, 디자인·서류 모듈을 설치합니다.")
         print("‘검색 포함’은 Crow도 설치합니다. 필요한 Bun과 uv를 회사 폴더에 내려받을 수 있습니다.")
         print("이 컴퓨터의 해당 폴더에만 설치 허용을 기억합니다. 자료 열람, 로그인과 외부 발송은 포함하지 않습니다.")
         mode = ask("어느 범위로 시작할까요? 시작 / 기본 설치 / 검색 포함")
@@ -96,7 +96,7 @@ def launch():
             return
         subprocess.run([sys.executable,"-I",str(SOURCE/"setup.py"),"init",str(TARGET)],check=True)
     else:
-        for name in ("setup.py","engines.py","relations.py","guided.py","drive.py","distill.py","START.txt"):
+        for name in ("setup.py","engines.py","relations.py","guided.py","drive.py","distill.py","modules.py","modules.json","START.txt"):
             local = TARGET/name
             if local.is_symlink() or not local.is_file() or local.read_bytes() != (SOURCE/name).read_bytes():
                 sys.exit("빈 폴더에서 시작하거나 기존 설치본인지 확인한 뒤 --update로 갱신하세요. 기존 파일은 그대로 두었습니다.")
