@@ -19,7 +19,7 @@ def invoke(root, *args, text="", success=True):
 
 RELEASED = "7bbc3ac411ad93e76b986cf0eac4c72aa5b76513"
 # main에 공개했던 나머지 버전입니다. 새로 공개할 때마다 추가합니다.
-OLDER = ("e738db211c3d75bb5158e160d1db859d1df0b20f","95c3bb8d65729bba9f96fab91629a1fdb4941915","10a28c95e4e094de4f79646f5c237c59878be4b6","7447de69deba68b7d4e9d4bbf20ef20a2514ec50","932617ef20f401fafdb418344a0a084a2dd9ad32","6ca9d97b70fa286899523e04f35a0786ccfd7a75","e744a6f69bea95d1338f30f10ab63b094c95c2db","121fb636286d18422fd47136abfd731794d0136a","9e002cca6d19a33af98c5d05aa85063bda54ba21")
+OLDER = ("e738db211c3d75bb5158e160d1db859d1df0b20f","95c3bb8d65729bba9f96fab91629a1fdb4941915","10a28c95e4e094de4f79646f5c237c59878be4b6","7447de69deba68b7d4e9d4bbf20ef20a2514ec50","932617ef20f401fafdb418344a0a084a2dd9ad32","6ca9d97b70fa286899523e04f35a0786ccfd7a75","e744a6f69bea95d1338f30f10ab63b094c95c2db","121fb636286d18422fd47136abfd731794d0136a","9e002cca6d19a33af98c5d05aa85063bda54ba21","483b4d6bec16e99dfa1d56b7e3333270188d1033")
 
 
 def verify_update(tmp):
@@ -67,6 +67,21 @@ def verify_update(tmp):
     edited=root/"guided.py"
     edited.write_bytes(edited.read_bytes()+b"# edited\n")
     assert update(root).returncode!=0 and edited.read_bytes().endswith(b"# edited\n")
+
+
+def verify_quick(root):
+    """짧은 상담은 일곱 가지만 묻고, 나머지를 기록하지 않은 채 전체 점검에서 이어져야 합니다."""
+    asked=("goal","work","pain","scope","owner","review","measure")
+    shown=invoke(root,"next","--quick")
+    for number,key in enumerate(asked):
+        assert f"짧은 상담 {number}/7" in shown and f"\n{key} " in shown,(key,shown)
+        shown=invoke(root,"record",key,"보류" if key=="pain" else "확인","담당","--quick",text="답")
+    assert "짧은 상담을 마쳤습니다" in shown
+    progress=json.loads((root/"progress.json").read_text(encoding="utf8"))
+    assert set(progress)==set(asked) and progress["pain"]["status"]=="보류"
+    assert "\nauto " in invoke(root,"next")
+    assert "짧은 상담을 마쳤습니다" in invoke(root,"interview","--quick")
+    assert json.loads((root/"progress.json").read_text(encoding="utf8"))==progress
 
 
 def verify_skills(root):
@@ -398,6 +413,13 @@ def verify():
         e=Path(tmp,"스킬 시험")
         invoke(BASE,"init",str(e))
         verify_skills(e)
+        f=Path(tmp,"짧은 상담")
+        invoke(BASE,"init",str(f))
+        verify_quick(f)
+        g=Path(tmp,"짧은 터미널 상담")
+        invoke(BASE,"init",str(g))
+        assert "짧은 상담을 마쳤습니다" in invoke(g,"interview","--quick",text="답\n"*7)
+        assert len(json.loads((g/"progress.json").read_text(encoding="utf8")))==7
         verify_modules(e)
         verify_update(tmp)
         empty=Path(tmp,"start")
