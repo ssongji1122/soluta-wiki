@@ -8,7 +8,7 @@ const folder = dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
 if (process.platform === "darwin" || process.platform === "win32") {
   const windows = process.platform === "win32";
-  const modes = new Set(["--prepare", "--check", "--documents", "--update"]);
+  const modes = new Set(["--prepare", "--check", "--documents", "--semantic", "--update"]);
   if (args.length > 1 || (args.length && !modes.has(args[0]))) {
     console.error("지원하지 않는 시작 옵션입니다.");
     process.exit(2);

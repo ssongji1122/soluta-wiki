@@ -3,7 +3,7 @@
 set -eu
 here=$(CDPATH='' cd -P "$(dirname "$0")" && pwd)
 export PATH="$PATH:/opt/homebrew/bin:/usr/local/bin:$HOME/.bun/bin:$HOME/.local/bin"
-case "${1:-}" in ""|--check|--prepare|--documents|--update) ;; *) echo "지원하지 않는 옵션입니다." >&2; exit 2;; esac
+case "${1:-}" in ""|--check|--prepare|--documents|--semantic|--update) ;; *) echo "지원하지 않는 옵션입니다." >&2; exit 2;; esac
 find_python() {
   for p in python3 python3.13 python3.12 python3.11 python; do
     if command -v "$p" >/dev/null && "$p" -I -c 'import sys;sys.exit(sys.version_info < (3,11))' 2>/dev/null; then

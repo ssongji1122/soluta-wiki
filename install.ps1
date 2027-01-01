@@ -1,4 +1,4 @@
-﻿param([Parameter(Position=0)][ValidateSet('check','prepare','documents','update','start')][string]$Mode='start')
+﻿param([Parameter(Position=0)][ValidateSet('check','prepare','documents','semantic','update','start')][string]$Mode='start')
 $ErrorActionPreference='Stop'
 function Find-Python {
     foreach ($name in @('py','python','python3')) {

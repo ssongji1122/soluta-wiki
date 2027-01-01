@@ -84,10 +84,29 @@ def prepare(tools, check=False):
     return not missing
 
 
+def prepare_semantic():
+    if not prepare({"ollama": ("ollama", "Ollama.Ollama")}):
+        return False
+    env = {**os.environ, "OLLAMA_HOST": "http://127.0.0.1:11434"}
+    if subprocess.run(["ollama", "list"], env=env, capture_output=True).returncode:
+        print("Ollama를 열거나 별도 터미널에서 ollama serve를 실행한 뒤 다시 준비하세요.")
+        return False
+    if subprocess.run(["ollama", "show", "bge-m3"], env=env, capture_output=True).returncode:
+        print("검색 모델을 내려받습니다. 저장 공간과 데이터 사용량을 확인하세요.")
+        try:
+            if input("ollama pull bge-m3 를 실행할까요? [y/N] ").strip().lower() != "y":
+                return False
+        except EOFError:
+            return False
+        if subprocess.run(["ollama", "pull", "bge-m3"], env=env).returncode:
+            return False
+    return subprocess.run(["node", str(Path(__file__).parent / "Company-Wiki" / "semantic.mjs")]).returncode == 0
+
+
 def main():
     parser = argparse.ArgumentParser()
     modes = parser.add_mutually_exclusive_group()
-    for name in ("check", "prepare", "documents", "update"):
+    for name in ("check", "prepare", "documents", "update", "semantic"):
         modes.add_argument("--" + name, action="store_true")
     args = parser.parse_args()
     if sys.version_info < (3, 11):
@@ -96,6 +115,8 @@ def main():
     tools = TOOLS | DOCUMENTS if args.documents else TOOLS
     if not prepare(tools, args.check):
         return 1
+    if args.semantic:
+        return 0 if prepare_semantic() else 1
     if args.check or args.prepare or args.documents:
         return 0
     sys.stdout.flush()

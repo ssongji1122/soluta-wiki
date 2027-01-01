@@ -1,3 +1,4 @@
+import {searchMeaning} from './semantic.mjs'
 import {createHash} from 'node:crypto';
 import {decision} from './decisions.mjs'
 import {current} from './drive.mjs'
@@ -66,7 +67,7 @@ async function approvedLine(base,doc){
   }catch{return null}
 }
 
-async function loadGroup(base,team,group){
+async function loadGroup(base,team,group,verified=false){
   const parent=join(base,'approved');
   const missing=e=>{if(e.code==='ENOENT')return null;throw e};
   const folder=await lstat(parent).catch(missing);
@@ -77,7 +78,13 @@ async function loadGroup(base,team,group){
   for(const doc of data.records){
     if(![doc.question,doc.answer,doc.source].every(v=>typeof v==='string'&&v.trim()&&v.length<1800))throw Error('질문, 답변, 출처를 확인하세요.');
   }
-  return (await Promise.all(data.records.filter(d=>d.approved===true&&d.status==='active').map(doc=>approvedLine(base,doc)))).filter(Boolean);
+  const approved=data.records.filter(d=>d.approved===true&&d.status==='active')
+  return (await Promise.all(approved.map(async doc=>{
+    if(verified && !doc.wikiNote && !doc.driveFile)return null
+    const line=await approvedLine(base,doc)
+    if(verified && line?.answer!==doc.answer)return null
+    return line
+  }))).filter(Boolean);
 }
 
 export async function lookup(base,config,user,query){
@@ -87,11 +94,15 @@ export async function lookup(base,config,user,query){
     if(fresh.team!==config.team||fresh.app!==config.app||!grants(fresh,user).length||!fresh.assistant)return denied;
     return fresh.assistant.name+" · "+fresh.assistant.role+"\n허용된 위키 답변과 출처만 안내합니다.";
   }
-  const keys=terms(query.replace(/\s+\*다음을 사용하여 보냄\*\s+<@[A-Z0-9]+(?:\|ChatGPT)?>\s*$/u,''));
+  const question=query.replace(/\s+\*다음을 사용하여 보냄\*\s+<@[A-Z0-9]+(?:\|ChatGPT)?>\s*$/u,'').trim();
+  const keys=terms(question);
   if(!groups.length||!keys.length)return denied;
+  const semantic=config.semanticSearch===true
+  const entries=[]
   const candidates=[];
   for(const group of new Set(groups)){
-    for(const doc of await loadGroup(base,config.team,group)){
+    for(const doc of await loadGroup(base,config.team,group,semantic)){
+      if(semantic){entries.push({doc,group});continue}
       const words=terms(doc.question+' '+doc.answer);
       const score=keys.filter(k=>words.some(w=>w===k||w.startsWith(k))).length;
       if(score>=Math.max(1,Math.ceil(keys.length/2))){
@@ -100,13 +111,27 @@ export async function lookup(base,config,user,query){
       }
     }
   }
+  if(semantic){
+    const active=await policy(base)
+    const allowed=grants(active,user)
+    if(active.team!==config.team || active.app!==config.app || active.semanticSearch!==true ||
+       groups.some(group=>!allowed.includes(group)))return denied
+    const exact=entries.filter(({doc})=>doc.question.trim()===question)
+    if(exact.length>1)return '자료가 여러 개입니다. 업무 이름이나 제품명을 추가해 주세요.'
+    if(!exact.length && keys.length<2)return denied
+    const found=exact[0]??await searchMeaning([base,config.team,config.app],question,entries)
+    if(found?.error)return found.error
+    if(!found)return denied
+    candidates.push({...found,score:1})
+  }
   candidates.sort((a,b)=>b.score-a.score);
   if(!candidates.length)return denied;
   if(candidates[0].score===candidates[1]?.score)return '자료가 여러 개입니다. 업무 이름이나 제품명을 추가해 주세요.';
   const {doc,group}=candidates[0];
   const fresh=await policy(base);
   if(fresh.team!==config.team||fresh.app!==config.app||!grants(fresh,user).includes(group))return denied;
-  const latest=await loadGroup(base,fresh.team,group);
+  if(semantic && fresh.semanticSearch!==true)return denied
+  const latest=await loadGroup(base,fresh.team,group,semantic);
   if(!latest.some(v=>v.source===doc.source&&v.question===doc.question&&v.answer===doc.answer))return denied;
   return doc.answer+'\n\n출처 · '+doc.source;
 }

@@ -42,5 +42,21 @@ class Bootstrap(unittest.TestCase):
                 run.return_value.returncode=result
                 self.assertFalse(b.prepare(b.TOOLS))
 
+    @patch.object(b,"prepare",return_value=True)
+    @patch.object(b.subprocess,"run")
+    def test_optional_model(self, run, prepare):
+        from subprocess import CompletedProcess
+        ok = CompletedProcess([],0)
+        missing = CompletedProcess([],1)
+        run.side_effect = [ok,missing]
+        with patch("builtins.input",return_value="n"):
+            self.assertFalse(b.prepare_semantic())
+        self.assertEqual(run.call_count,2)
+        run.side_effect = [ok,missing,ok,ok]
+        with patch("builtins.input",return_value="y"):
+            self.assertTrue(b.prepare_semantic())
+        self.assertEqual(run.call_args_list[-2].args[0],["ollama","pull","bge-m3"])
+        self.assertEqual(run.call_args_list[-2].kwargs["env"]["OLLAMA_HOST"],"http://127.0.0.1:11434")
+
 if __name__ == "__main__":
     unittest.main()

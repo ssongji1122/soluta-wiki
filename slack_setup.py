@@ -1,5 +1,6 @@
 """회사 폴더에서 비서 설정을 만들고 승인한 노트의 지정 구절만 연결합니다."""
 import argparse
+import subprocess
 import hashlib
 import json
 from pathlib import Path
@@ -101,7 +102,7 @@ def configure(state):
 def run(args,state,record):
     guided.company()
     parser=argparse.ArgumentParser()
-    parser.add_argument("action",choices=["setup","account","member","remove","link","withdraw","status"])
+    parser.add_argument("action",choices=["setup","account","member","remove","link","withdraw","status","semantic-on","semantic-off"])
     parser.add_argument("--approved",action="store_true")
     parser.add_argument("--group",choices=["owner","staff"])
     parser.add_argument("--note")
@@ -122,6 +123,7 @@ def run(args,state,record):
         return
     if options.action=="status":
         cfg=read(BASE/"access.json")
+        print("의미 검색", "켜짐" if cfg.get("semanticSearch") is True else "꺼짐")
         print("비서 설정", "준비" if profile(state) else "대기","· 등록 인원",len(cfg["members"]),"· Slack 실계정 검증은 별도입니다.")
         return
     if not options.approved:
@@ -132,6 +134,16 @@ def run(args,state,record):
     cfg=read(BASE/"access.json")
     if not cfg.get("owner") or (options.action!="remove" and cfg.get("assistant")!=profile(state)):
         raise ValueError("설정이 달라졌습니다. 관리자와 계정 연결을 확인하세요.")
+    if options.action in ("semantic-on","semantic-off"):
+        enabled = options.action=="semantic-on"
+        if enabled:
+            result = subprocess.run(["node",str(local(BASE/"semantic.mjs"))],stdin=subprocess.DEVNULL)
+            if result.returncode:
+                raise ValueError("기존 검색 설정을 유지했습니다.")
+        cfg["semanticSearch"] = enabled
+        guided.write_json(local(BASE/"access.json"),cfg)
+        print("의미 검색을 켰습니다." if enabled else "기본 검색으로 돌아갔습니다.")
+        return
     if options.action in ("member","remove"):
         member=sys.stdin.readline().strip()
         if member==cfg["owner"] or not re.fullmatch("[UW][A-Z0-9]{8,}",member):
