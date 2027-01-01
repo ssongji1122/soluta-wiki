@@ -8,6 +8,9 @@
   },
   "files": [
     "start.mjs",
+    "bootstrap.py",
+    "install.sh",
+    "install.ps1",
     "start.py",
     "setup.py",
     "engines.py",
